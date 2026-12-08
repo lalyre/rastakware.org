@@ -7,26 +7,305 @@ Rastakware is an experimental GNU/Linux distribution project.
 The [bootstrap script](toolchain.sh) implements the LFS 13.1 (systemd)
 cross-toolchain stage for `x86_64-rastakware-linux-gnu` without multilib. It
 builds Binutils 2.47 and GCC 16.2.0, installs the Linux 7.1.8 API headers, and
-builds glibc 2.44 and Libstdc++. The temporary tools and final system
-are later stages of the LFS build.
+builds glibc 2.44 and Libstdc++. The script's workflow was tested with mock
+build tools, and both glibc patches were tested against the release sources.
+An end-to-end compilation with the real tools is still pending. Rastakware
+still needs a complete base system and a bootable image.
+
+## Roadmap
+
+The first release goal is a minimal x86-64 systemd image that boots to a
+console in a virtual machine.
+
+| Milestone | Work | Done when |
+| --- | --- | --- |
+| 1. Validate the cross-toolchain | Prepare a Linux build host, verify the sources, and run the [bootstrap](#building-the-cross-toolchain). | A real build completes and the cross-compilers link C and C++ programs against the target libraries. |
+| 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. |
+| 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. |
+| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Configure mounts, networking, and the console, then install the kernel and GRUB. | The kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. |
+| 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. |
+
+The desktop environment, installer, and package manager are planned for after
+the first preview.
 
 ## Building the cross-toolchain
 
-On an x86-64 Linux host that meets the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/hostreqs.html),
-run the script as an unprivileged user with a writable sysroot on a Linux
-filesystem. Under WSL, use a directory in your Linux home. Place the seven
-source archives and the two glibc patches in one directory and verify them
-against the [LFS checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
+### Prepare the host
+
+Use an x86-64 Linux host and run the
+[LFS host requirements check](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/hostreqs.html).
+On Ubuntu, including Ubuntu under WSL, install the build tools with:
 
 ```bash
-./toolchain.sh "$HOME/rastakware" "$HOME/rastakware-sources"
+sudo apt update
+sudo apt install build-essential bison gawk m4 texinfo perl python3 patch xz-utils curl
 ```
 
-The script reports missing inputs before starting, installs the cross-compiler
-under `SYSROOT/tools`, and checks that C and C++ programs link against the
-target system. It prints and keeps the per-run build directory under the sysroot
-for troubleshooting. The [original bootstrap and build notes](https://github.com/lalyre/rastakware.org/tree/5fe76ec81a0c5cca06411571d35bd176c53b8012)
+Use a regular user account for the build and a dedicated, writable sysroot on
+a Linux filesystem. Under WSL, put the sources and sysroot in your Linux home
+directory.
+
+### Download and verify the inputs
+
+Run this in Bash to fetch the seven archives and two patches used by
+`toolchain.sh`. The URLs and expected checksums come from the versioned
+[LFS 13.1 download directory](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/).
+
+```bash
+(
+    set -e
+    sources="$HOME/rastakware-sources"
+    release=https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd
+    mkdir -p "$sources"
+    cd "$sources"
+    curl -fsSLO "$release/wget-list"
+    curl -fsSLO "$release/md5sums"
+
+    for file in binutils-2.47.tar.xz gcc-16.2.0.tar.xz linux-7.1.8.tar.xz \
+                glibc-2.44.tar.xz gmp-6.3.0.tar.xz mpfr-4.2.2.tar.xz mpc-1.4.1.tar.xz \
+                glibc-fhs-1.patch glibc-2.44-upstream_fixes-1.patch; do
+        url=$(awk -F / -v file="$file" '$NF == file { print; exit }' wget-list)
+        curl -fL "${url:?Missing URL for $file}" -o "$file"
+        md5sum --check <<< "$(awk -v file="$file" '$2 == file { print }' md5sums)"
+    done
+)
+```
+
+### Run the build
+
+Once all nine checksum checks report `OK`, run this from the repository root.
+
+```bash
+(
+    set -o pipefail
+    MAKEFLAGS=-j4 ./toolchain.sh "$HOME/rastakware" "$HOME/rastakware-sources" \
+        2>&1 | tee "$HOME/rastakware-toolchain.log"
+)
+```
+
+A successful run ends with `Cross-toolchain ready` after linking both test
+programs. The compiled tools are under `$HOME/rastakware/tools/bin`. The script
+prints and keeps the per-run build directory for troubleshooting. The
+[original bootstrap and build notes](https://github.com/lalyre/rastakware.org/tree/5fe76ec81a0c5cca06411571d35bd176c53b8012)
 are available in Git history.
+
+## Building the temporary system
+
+Start after the cross-toolchain build succeeds. These steps use the same
+sysroot, `$HOME/rastakware`, and follow LFS 13.1 systemd chapters 6 and 7.
+Work in a dedicated Linux build environment and complete the
+[LFS host checks](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/hostreqs.html),
+including the required shell and tool aliases.
+
+1. **Stage the full source set.** Copy the inputs from the cross-toolchain
+   build into `$LFS/sources`, where they will also be visible from inside the
+   chroot. Download the rest of the files listed in the systemd checksum
+   manifest and verify the full set before building.
+
+   ```bash
+   export LFS="$HOME/rastakware"
+   (
+       set -e
+       mkdir -p "$LFS/sources"
+       cp -an "$HOME/rastakware-sources/." "$LFS/sources/"
+       cd "$LFS/sources"
+       release=https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd
+       curl -fsSLO "$release/wget-list"
+       curl -fsSLO "$release/md5sums"
+
+       while read -r checksum file; do
+           if [[ ! -s $file ]] ||
+               ! printf '%s  %s\n' "$checksum" "$file" | md5sum --status --check; then
+               url=$(awk -F / -v file="$file" '$NF == file { print; exit }' wget-list)
+               curl -fL "${url:?Missing URL for $file}" -o "$file"
+           fi
+       done < md5sums
+       md5sum --check md5sums
+   )
+   ```
+
+2. **Cross-compile the temporary tools.** In a dedicated Bash session on
+   the host, as the same unprivileged user who built the toolchain, set
+   the following environment. Follow [LFS chapter 6](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/introduction.html)
+   in order, from M4 through the second passes of Binutils and GCC.
+   Extract each package in `$LFS/sources` and use the configure, patch,
+   and install commands for that package. See the [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
+
+   ```bash
+   set +h
+   umask 022
+   export LFS="$HOME/rastakware"
+   export LFS_TGT=x86_64-rastakware-linux-gnu
+   export LC_ALL=POSIX
+   export CONFIG_SITE="$LFS/usr/share/config.site"
+   export PATH="$LFS/tools/bin:/usr/bin:/bin"
+   export MAKEFLAGS=-j4
+   cd "$LFS/sources"
+   ```
+
+3. **Enter the chroot.** After chapter 6 completes, use host root
+   privileges for the [ownership change](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html)
+   and [virtual filesystem mounts](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/kernfs.html).
+   Set `LFS` to the absolute path of the dedicated sysroot in the root
+   shell. In the ownership command, replace `lfs` with the actual account
+   that built the temporary tools. Check the mounts at `$LFS/dev`,
+   `$LFS/dev/pts`, `$LFS/proc`, `$LFS/sys`, and `$LFS/run` before entering.
+   Then run this from the host with `LFS` set to the same sysroot.
+
+   ```bash
+   sudo chroot "${LFS:?Set LFS to the Rastakware sysroot}" /usr/bin/env -i \
+       PATH=/usr/bin:/usr/sbin HOME=/root TERM="${TERM:-dumb}" \
+       MAKEFLAGS=-j4 TESTSUITEFLAGS=-j4 /bin/bash --login
+   ```
+
+4. **Finish and save the temporary system.** Inside the chroot, follow
+   [the rest of chapter 7](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/creatingdirs.html)
+   to create the directory layout and essential account files, then
+   build the remaining tools using the archives in `/sources`. Check
+   that `gcc` can compile, link, and run a test program in the chroot.
+   Take a [temporary-system backup](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/cleanup.html)
+   before starting the final packages. Follow the chapter's unmount and
+   re-entry steps when taking the backup.
+
+## Building the final base system
+
+Start from the completed chapter 7 system. Re-enter the chroot with its
+virtual filesystems mounted if you exited to take the backup. The
+package recipes in this stage run as root **inside the target chroot**.
+The verified inputs are available at `/sources`.
+
+1. **Build in chapter order.** Follow [LFS chapter 8](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/introduction.html)
+   starting with Man-pages and Iana-Etc. The chapter gives the build and
+   installation order for the final glibc, GCC, Bash, core utilities,
+   systemd, and their dependencies. Use [system.csv](system.csv) as the
+   source inventory and [patches.csv](patches.csv) for patch URLs. For each
+   build, use the patches specified by its recipe and any applicable LFS
+   errata or security advisories.
+2. **Record and test each build.** Record the source version, patches,
+   configure options, and test results for each package. Run the tests
+   called for by the book and resolve unexpected failures before moving
+   on. Keep the chapter 7 backup available for retries.
+3. **Check the final userspace.** Finish [chapter 8 cleanup](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/cleanup.html).
+   In its temporary-compiler cleanup command, use the Rastakware prefix
+   `x86_64-rastakware-linux-gnu` in place of `x86_64-lfs-linux-gnu`. In the
+   chroot, check that the final GCC and G++ can build and run test programs,
+   that `getconf GNU_LIBC_VERSION` reports the expected glibc version, and
+   that `/usr/lib/systemd/systemd --version` succeeds.
+
+The resulting userspace is ready for [system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html),
+the kernel build, and the first VM boot.
+
+## Booting the system in a VM
+
+The initial test target is an x86-64 QEMU VM with 64-bit UEFI firmware
+(OVMF), Secure Boot disabled, and a VirtIO disk and network adapter. Start
+with a working base system from chapter 8.
+
+1. **Prepare the virtual disk.** Create an empty QCOW2 image on the QEMU
+   host. Attach it as a secondary disk to a Linux build VM, identify it
+   with `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS`, and partition that
+   virtual disk with GPT, a FAT32 EFI System Partition (ESP), and an ext4
+   root partition. Mount the root partition at a dedicated staging path
+   and the ESP at `boot/efi` under that path. Exit the original chroot and
+   unmount its virtual filesystems before copying the completed base
+   system. Preserve numeric ownership, symlinks, and extended attributes
+   on the target partition. Leave the build work directories and archive
+   cache out of the image. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
+
+   ```bash
+   qemu-img create -f qcow2 rastakware-dev.qcow2 16G
+   ```
+
+2. **Configure the guest.** Use the mounted image as the sysroot and
+   re-enter it using the [chroot procedure](#building-the-temporary-system).
+   Set the hostname, locale, console login, and DHCP/DNS configuration.
+   Record the root and ESP filesystem UUIDs with `blkid` and configure
+   `/etc/fstab` inside the guest. Create a local test account for the first
+   boot. [LFS system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html) and [fstab](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/fstab.html)
+3. **Install the kernel and bootloader.** Build and install the kernel
+   and its modules in the guest. For this VM, build in the VirtIO PCI,
+   VirtIO block, and ext4 drivers so the kernel can mount the root
+   filesystem without an initramfs. Enable the VirtIO network driver
+   and keep the kernel `.config` with the build records. Build GRUB
+   for 64-bit UEFI and install it to the mounted ESP. Create
+   `/boot/grub/grub.cfg` with the installed kernel path and
+   `root=PARTUUID=<root-partition-id>`. Use the root partition's
+   `PARTUUID` from `blkid` for that kernel argument.
+   [LFS kernel build](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/kernel.html) · [GRUB UEFI build](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/grub.html) · [GRUB configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/grub.html)
+
+   Run these commands inside the guest chroot with its ESP mounted.
+   The removable install puts GRUB at the firmware's standard fallback
+   path, so the image can boot with a fresh UEFI variable store.
+
+   ```bash
+   grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable
+   grub-script-check /boot/grub/grub.cfg
+   ```
+
+4. **Boot and test.** Leave the chroot, unmount the guest filesystems,
+   and detach the image from the build VM. On the QEMU host, set
+   `OVMF_CODE` and `OVMF_VARS` to matching firmware code and variable
+   template files supplied by your OVMF package. Use a private copy of
+   the variable template for each new VM. [QEMU invocation reference](https://www.qemu.org/docs/master/system/invocation.html)
+
+   ```bash
+   (test -e rastakware-vars.fd ||
+       cp "${OVMF_VARS:?Set the OVMF template path}" rastakware-vars.fd) &&
+   qemu-system-x86_64 -machine q35 -m 4096 -smp 2 \
+       -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE:?Set the OVMF code path}" \
+       -drive if=pflash,format=raw,file=rastakware-vars.fd \
+       -drive file=rastakware-dev.qcow2,if=virtio,format=qcow2 \
+       -nic user,model=virtio-net-pci
+   ```
+
+   The milestone is complete when the VM boots from its virtual disk,
+   systemd reaches the console, login works, DHCP and DNS work, and
+   shutdown and reboot succeed. In the guest, check the root mount,
+   failed units, network address, and DNS lookup.
+
+   ```bash
+   findmnt /
+   systemctl --failed
+   ip -brief address
+   getent ahostsv4 linuxfromscratch.org
+   ```
+
+   Save the boot log and the VM settings.
+
+## Publishing a preview
+
+1. **Prepare a clean release image.** Start from the boot-tested system.
+   Remove build leftovers, test accounts, and credentials. Document and
+   test how recipients provision their own console login. Clear the
+   [systemd machine ID](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html)
+   in the generic image so each VM gets its own identity.
+2. **Export and verify the artifact.** With the VM powered off and the
+   disk detached, export a standalone QCOW2 and generate a SHA-256
+   checksum. Verify the checksum and repeat the boot and first-login
+   checks on a copy of the exact artifact with fresh UEFI variables.
+   [QEMU image utility reference](https://www.qemu.org/docs/master/tools/qemu-img.html)
+
+   ```bash
+   image=rastakware-0.1.0-alpha.1-x86_64.qcow2
+   qemu-img convert -c -f qcow2 -O qcow2 rastakware-dev.qcow2 "$image" &&
+       qemu-img check -f qcow2 "$image" &&
+       sha256sum "$image" > "$image.sha256" &&
+       sha256sum --check "$image.sha256"
+   ```
+
+3. **Publish a GitHub pre-release.** Tag the exact build commit, for
+   example `v0.1.0-alpha.1`, and create a draft release. Attach the
+   image, checksum, and build manifest. Include firmware and VM settings,
+   checksum and first-login instructions, test results, and known
+   limitations in the release notes. The manifest should identify the
+   source versions, patch revisions, kernel configuration, and build
+   recipes. Check the redistribution terms for the bundled packages
+   and provide the required license notices and source materials.
+   Mark the release as a pre-release and publish after the final check.
+   [GitHub release instructions](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+4. **Maintain the preview.** Track LFS errata and security advisories.
+   Record fixes in the build manifest, rebuild and retest, and publish
+   the updated image and checksum under a new tag.
 
 ## Documentation
 
