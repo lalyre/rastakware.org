@@ -1,168 +1,172 @@
-#! /usr/bin/env sh
+#!/usr/bin/env bash
+set -euo pipefail
 
-rm -rf /mnt/rastakware/build
-mkdir /mnt/rastakware/build
+readonly target=x86_64-rastakware-linux-gnu
+readonly binutils=binutils-2.47 gcc=gcc-16.2.0 linux=linux-7.1.8 glibc=glibc-2.44
+readonly gmp=gmp-6.3.0 mpfr=mpfr-4.2.2 mpc=mpc-1.4.1
+readonly loader=/lib64/ld-linux-x86-64.so.2
 
+usage() {
+    printf 'Usage: %s [SYSROOT [SOURCE_DIR]]\n' "${0##*/}"
+    printf 'Defaults: /mnt/rastakware and SYSROOT/sources.\n'
+}
 
-### compile cross Binutils
-cd /mnt/rastakware/build
-rm -rf binutils-2.23.2
-tar xvfz /mnt/rastakware/sources/binutils-2.23.2.tar.gz
-rm -rf binutils-build
-mkdir -v binutils-build
-cd binutils-build
-time { ../binutils-2.23.2/configure \
---target=i386-rastakware-linux-gnu \
---prefix=/TOOLS \
---with-sysroot=/mnt/rastakware \
---with-lib-path=/TOOLS/lib \
---disable-nls \
-&& make && make install ; }
+die() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
 
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    usage
+    exit 0
+fi
+if (( $# > 2 )); then
+    usage >&2
+    exit 2
+fi
 
-#rm -rf *
-#time { ../binutils-2.23.2/configure \
-#--prefix=/TOOLS \
-#--target=x86_64-rastakware-linux-gnu \
-#--with-sysroot=/mnt/rastakware \
-#--with-lib-path=/TOOLS/lib \
-#--disable-nls \
-#&& make && make install; }
+[[ $(uname -sm) == 'Linux x86_64' ]] || die 'This bootstrap requires an x86-64 Linux host.'
+(( EUID != 0 )) || die 'Run the bootstrap as an unprivileged user with a writable sysroot.'
 
-#rm -rf *
-#time { ../binutils-2.23.2/configure \
-#--prefix=/TOOLS \
-#--target=x86_64-rastakware-darwin12.3.0 \
-#--with-lib-path=/TOOLS/lib \
-#--with-build-sysroot=/mnt/rastakware \
-#--disable-nls \
-#&& make && make install; }
+sysroot=$(realpath -m -- "${1:-/mnt/rastakware}")
+[[ $sysroot != / && $sysroot != *[[:space:]]* ]] ||
+    die 'Choose a dedicated sysroot other than /, with no whitespace in its path.'
+sources=$(realpath -m -- "${2:-"$sysroot/sources"}")
 
-/mnt/rastakware/TOOLS/bin/i386-rastakware-linux-gnu-ld --verbose | grep SEARCH
-#/mnt/rastakware/TOOLS/bin/x86_64-rastakware-linux-gnu-ld --verbose | grep SEARCH
-#/mnt/rastakware/TOOLS/bin/x86_64-rastakware-darwin12.3.0-ld --verbose | grep SEARCH
-
-
-### compile cross Gcc
-cd /mnt/rastakware/build
-rm -rf gcc-4.8.0
-rm -rf gmp-5.1.1
-rm -rf mpfr-3.1.2
-rm -rf mpc-1.0.1
-tar xvzf /mnt/rastakware/sources/gcc-4.8.0.tar.gz
-tar xvjf /mnt/rastakware/sources/gmp-5.1.1.tar.bz2
-tar xvjf /mnt/rastakware/sources/mpfr-3.1.2.tar.bz2
-tar xvzf /mnt/rastakware/sources/mpc-1.0.1.tar.gz
-cp -r gmp-5.1.1 gcc-4.8.0/gmp    
-cp -r mpfr-3.1.2 gcc-4.8.0/mpfr
-cp -r mpc-1.0.1 gcc-4.8.0/mpc
-
-cd gcc-4.8.0
-for file in $(find gcc/config -name linux64.h -o -name linux.h -o -name sysv4.h)
-do
-cp -uv $file{,.orig}
-sed -e 's@/lib\(64\)\?\(32\)\?/ld@/tools&@g' \
--e 's@/usr@/tools@g' $file.orig > $file
-echo '
-#undef STANDARD_STARTFILE_PREFIX_1
-#undef STANDARD_STARTFILE_PREFIX_2
-#define STANDARD_STARTFILE_PREFIX_1 "/tools/lib/"
-#define STANDARD_STARTFILE_PREFIX_2 ""' >> $file
-touch $file.orig
+missing_tools=()
+for command in gcc g++ ld make bison gawk m4 makeinfo perl python3 patch tar xz flock; do
+    command -v "$command" >/dev/null || missing_tools+=("$command")
 done
-sed -i '/k prot/agcc_cv_libc_provides_ssp=yes' gcc/configure
-cd ..
-rm -rf gcc-build
-mkdir -v gcc-build
-cd gcc-build
+(( ${#missing_tools[@]} == 0 )) || die "Missing host build tools: ${missing_tools[*]}"
 
-rm -rf *
-time { ../gcc-4.8.0/configure \
---target=i386-rastakware-linux-gnu \
---prefix=/TOOLS \
---with-sysroot=/mnt/rastakware \
---with-newlib \
---without-headers \
---with-local-prefix=/TOOLS \
---with-native-system-header-dir=/TOOLS/include \
---disable-nls \
---disable-shared \
---disable-multilib \
---disable-decimal-float \
---disable-threads \
---disable-libatomic \
---disable-libgomp \
---disable-libitm \
---disable-libmudflap \
---disable-libquadmath \
---disable-libsanitizer \
---disable-libssp \
---disable-libstdc++-v3 \
---enable-languages=c,c++ \
---with-mpfr-include=$(pwd)/../gcc-4.8.0/mpfr/src \
---with-mpfr-lib=$(pwd)/mpfr/src/.libs \
-&& make && make install; }
+missing_sources=()
+for file in "$binutils.tar.xz" "$gcc.tar.xz" "$linux.tar.xz" "$glibc.tar.xz" \
+    "$gmp.tar.xz" "$mpfr.tar.xz" "$mpc.tar.xz" \
+    glibc-fhs-1.patch "$glibc-upstream_fixes-1.patch"; do
+    [[ -f $sources/$file && -r $sources/$file ]] || missing_sources+=("$file")
+done
+if (( ${#missing_sources[@]} != 0 )); then
+    printf 'Missing sources in %s:\n' "$sources" >&2
+    printf '  %s\n' "${missing_sources[@]}" >&2
+    exit 1
+fi
 
-ln -sv libgcc.a `/mnt/rastakware/TOOLS/bin/i386-rastakware-linux-gnu-gcc -print-libgcc-file-name | sed 's/libgcc/&_eh/'`
+mkdir -p -- "$sysroot"
+exec {sysroot_lock}<"$sysroot"
+flock -n "$sysroot_lock" || die "Another bootstrap is using $sysroot"
 
+# Keep writes inside the dedicated sysroot, including on retries.
+for directory in tools usr usr/bin usr/include usr/lib usr/sbin etc var lib64; do
+    [[ ! -L $sysroot/$directory ]] || die "Expected a real directory at $sysroot/$directory"
+done
 
-gcc -print-prog-name=ld
-ln -sv gcc /TOOLS/bin/cc
+ensure_link() {
+    local destination=$1 link=$2
+    if [[ -L $link ]] && [[ $(readlink -- "$link") == "$destination" ]]; then
+        return
+    fi
+    [[ ! -e $link && ! -L $link ]] || die "Cannot create link at $link"
+    ln -sT -- "$destination" "$link"
+}
 
+mkdir -p -- "$sysroot"/{etc,var,tools,lib64} "$sysroot"/usr/{bin,include,lib,sbin}
+for directory in bin lib sbin; do
+    ensure_link "usr/$directory" "$sysroot/$directory"
+done
+ensure_link ../lib/ld-linux-x86-64.so.2 "$sysroot$loader"
+ensure_link ../lib/ld-linux-x86-64.so.2 "$sysroot/lib64/ld-lsb-x86-64.so.3"
 
+work=$(mktemp -d -- "$sysroot/.toolchain-build.XXXXXXXX")
+printf 'Working directory: %s\n' "$work"
 
+export LC_ALL=C CONFIG_SITE=/dev/null
+export PATH="$sysroot/tools/bin:$PATH"
 
-### compile bootstrap Linux API headers
-cd /mnt/rastakware/build
-rm -rf linux-3.9
-tar xvjf /mnt/rastakware/sources/linux-3.9.tar.bz2
-cd linux-3.9
-cp /mnt/rastakware/sources/patch-3.9.1.bz2 .
-bzip2 -d patch-3.9.1.bz2
-patch -Np1 -i patch-3.9.1
-make mrproper
-make headers_check
-make INSTALL_HDR_PATH=dest headers_install
-rm -rf /TOOLS/include
-cp -rv dest/include/* /TOOLS/include
+printf '\nBuilding %s (pass 1)\n' "$binutils"
+tar -xf "$sources/$binutils.tar.xz" -C "$work"
+(
+    mkdir "$work/$binutils/build"
+    cd "$work/$binutils/build"
+    ../configure --target="$target" --prefix="$sysroot/tools" --with-sysroot="$sysroot" \
+        --disable-nls --enable-gprofng=no --disable-werror --enable-new-dtags \
+        --enable-default-hash-style=gnu
+    make
+    make install
+)
 
+printf '\nBuilding %s (pass 1)\n' "$gcc"
+tar -xf "$sources/$gcc.tar.xz" -C "$work"
+(
+    cd "$work/$gcc"
+    for dependency in "$gmp" "$mpfr" "$mpc"; do
+        tar -xf "$sources/$dependency.tar.xz"
+        mv -- "$dependency" "${dependency%%-*}"
+    done
+    # Match the sysroot's /usr/lib layout for 64-bit libraries.
+    sed -i '/m64=/s/lib64/lib/' gcc/config/i386/t-linux64
 
+    mkdir build
+    cd build
+    ../configure --target="$target" --prefix="$sysroot/tools" --with-sysroot="$sysroot" \
+        --with-glibc-version="${glibc#glibc-}" --with-newlib --without-headers \
+        --enable-default-pie --enable-default-ssp --disable-fixincludes \
+        --disable-nls --disable-shared --disable-multilib --disable-threads \
+        --disable-libatomic --disable-libgomp --disable-libquadmath \
+        --disable-libssp --disable-libvtv --disable-libstdcxx --enable-languages=c,c++
+    make
+    make install
 
-### compile bootstrap Glibc
-cd /mnt/rastakware/build
-rm -rf glibc-2.17
-tar xvzf /mnt/rastakware/sources/glibc-2.17.tar.gz
-rm -rf glibc-build
-mkdir -v glibc-build
-cd glibc-build
+    include_dir=$("$target-gcc" -print-file-name=include)
+    cat ../gcc/{limitx,glimits,limity}.h > "$include_dir/limits.h"
+)
 
-rm -rf *
-time { ../glibc-2.17/configure \
---target=i386-rastakware-linux-gnu \
---prefix=/TOOLS \
---build=$(../glibc-2.17/scripts/config.guess) \
---disable-profile \
---enable-kernel=2.6.25 \
---with-headers=/TOOLS/include \
-libc_cv_forced_unwind=yes \
-libc_cv_ctors_header=yes \
-libc_cv_c_cleanup=yes \
-&& make && make install; }
+printf '\nInstalling %s API headers\n' "$linux"
+tar -xf "$sources/$linux.tar.xz" -C "$work"
+(
+    cd "$work/$linux"
+    make ARCH=x86_64 mrproper
+    make ARCH=x86_64 headers
+    find usr/include -type f ! -name '*.h' -delete
+    cp -R usr/include/. "$sysroot/usr/include/"
+)
 
+printf '\nBuilding %s\n' "$glibc"
+tar -xf "$sources/$glibc.tar.xz" -C "$work"
+(
+    cd "$work/$glibc"
+    patch -Np1 -i "$sources/glibc-fhs-1.patch"
+    patch -Np1 -i "$sources/$glibc-upstream_fixes-1.patch"
 
-echo 'main(){}' > dummy.c
-cc -v dummy.c
-readelf -l a.out | grep ': /tools'
-rm -v dummy.c a.out
+    mkdir build
+    cd build
+    printf 'rootsbindir=/usr/sbin\n' > configparms
+    ../configure --prefix=/usr --host="$target" --build="$(../scripts/config.guess)" \
+        --disable-nscd --enable-kernel=5.10 libc_cv_slibdir=/usr/lib
+    make
+    make DESTDIR="$sysroot" install
+)
+sed -i '/RTLDLIST=/s@/usr@@g' "$sysroot/usr/bin/ldd"
 
+printf 'int main(void) { return 0; }\n' |
+    "$target-gcc" -x c - -o "$work/check-c"
+"$target-readelf" -l "$work/check-c" | grep -F "Requesting program interpreter: $loader]"
+[[ -e $sysroot$loader ]] || die "Missing loader in the sysroot: $loader"
 
+printf '\nBuilding Libstdc++ from %s\n' "$gcc"
+(
+    cd "$work/$gcc"
+    mkdir build-libstdcxx
+    cd build-libstdcxx
+    ../libstdc++-v3/configure --host="$target" --build="$(../config.guess)" \
+        CXX="$target-gcc" --prefix=/usr --disable-multilib --disable-nls \
+        --disable-libstdcxx-pch --with-gxx-include-dir="/tools/$target/include/c++/${gcc#gcc-}"
+    make
+    make DESTDIR="$sysroot" install
+)
+rm -f -- "$sysroot/usr/lib/"lib{stdc++{,exp,fs},supc++}.la
 
+printf '#include <iostream>\nint main() { std::cout << 42; }\n' |
+    "$target-g++" -x c++ - -o "$work/check-cxx"
+"$target-readelf" -l "$work/check-cxx" | grep -F "Requesting program interpreter: $loader]"
 
-### compile bootstrap Binutils
-
-
-### compile bootstrap Gcc
-
-
-
-
+printf '\nCross-toolchain ready in %s/tools (target %s).\n' "$sysroot" "$target"

@@ -4,14 +4,29 @@ Rastakware is an experimental GNU/Linux distribution project.
 
 ## Project status
 
-The current checkout documents the sources and patches for a rebuild based on
-LFS 13.1 (systemd). The modern build has yet to be verified.
+The [bootstrap script](toolchain.sh) implements the LFS 13.1 (systemd)
+cross-toolchain stage for `x86_64-rastakware-linux-gnu` without multilib. It
+builds Binutils 2.47 and GCC 16.2.0, installs the Linux 7.1.8 API headers, and
+builds glibc 2.44 and Libstdc++. The temporary tools and final system
+are later stages of the LFS build.
 
-The [historical bootstrap script](toolchain.sh) targets 32-bit x86 with GCC 4.8.0
-and Linux 3.9. It expects a dedicated Linux build environment and deletes the
-contents of `/mnt/rastakware/build` at startup. The original package lists and
-build notes are available in the
-[Git history](https://github.com/lalyre/rastakware.org/tree/5fe76ec81a0c5cca06411571d35bd176c53b8012).
+## Building the cross-toolchain
+
+On an x86-64 Linux host that meets the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/hostreqs.html),
+run the script as an unprivileged user with a writable sysroot on a Linux
+filesystem. Under WSL, use a directory in your Linux home. Place the seven
+source archives and the two glibc patches in one directory and verify them
+against the [LFS checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
+
+```bash
+./toolchain.sh "$HOME/rastakware" "$HOME/rastakware-sources"
+```
+
+The script reports missing inputs before starting, installs the cross-compiler
+under `SYSROOT/tools`, and checks that C and C++ programs link against the
+target system. It prints and keeps the per-run build directory under the sysroot
+for troubleshooting. The [original bootstrap and build notes](https://github.com/lalyre/rastakware.org/tree/5fe76ec81a0c5cca06411571d35bd176c53b8012)
+are available in Git history.
 
 ## Documentation
 
