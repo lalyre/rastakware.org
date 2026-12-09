@@ -1575,6 +1575,8 @@ passwd root
 ### GCC-16.2.0
 
 The GCC test suite can take a long time. The block prints the test summary before installing GCC.
+Installation runs with one job and keeps the temporary compiler's components
+available in case `make install` recompiles a file while replacing `g++`.
 
 ```bash
 (
@@ -1616,7 +1618,12 @@ The GCC test suite can take a long time. The block prints the test summary befor
         run_final_test bash -c 'exit "$1"' gcc-test "$gcc_test_status"
     fi
 
-    make install
+    temporary_cc1plus=$(g++ -print-prog-name=cc1plus)
+    if [[ $temporary_cc1plus != /* || ! -x $temporary_cc1plus ]]; then
+        printf 'Cannot find the temporary C++ compiler component cc1plus.\n' >&2
+        exit 1
+    fi
+    COMPILER_PATH="${temporary_cc1plus%/*}" make -j1 install
 
     gcc_include=$(gcc -print-file-name=include)
     chown -R root:root "$gcc_include"
