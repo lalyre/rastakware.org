@@ -431,21 +431,46 @@ including the required shell and tool aliases.
 
    These commands follow [LFS 13.1 systemd, chapter 6](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/introduction.html).
 
-3. **Enter the chroot.** Complete all of chapter 6 first. The temporary
-   Coreutils and Bash builds must have installed `$LFS/usr/bin/env` and
-   `$LFS/bin/bash`. Check both before using host root
-   privileges for the [ownership change](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html)
-   and [virtual filesystem mounts](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/kernfs.html).
-   Set `LFS` to the absolute path of the dedicated sysroot in the root
-   shell. In the ownership command, replace `lfs` with the actual account
-   that built the temporary tools. Check the mounts at `$LFS/dev`,
-   `$LFS/dev/pts`, `$LFS/proc`, `$LFS/sys`, and `$LFS/run` before entering.
-   Then run this from the host with `LFS` set to the same sysroot.
+3. **Enter the chroot.** After GCC pass 2 succeeds, paste this whole block
+   into your WSL terminal as the same user who built the temporary tools.
+   It changes ownership from that user to root, mounts the virtual
+   filesystems, and opens a shell in the target. Existing mounts are reused
+   if you run the block again. This follows [LFS §§7.2–7.4](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html).
 
    ```bash
-   sudo chroot "${LFS:?Set LFS to the Rastakware sysroot}" /usr/bin/env -i \
-       PATH=/usr/bin:/usr/sbin HOME=/root TERM="${TERM:-dumb}" \
-       MAKEFLAGS=-j4 TESTSUITEFLAGS=-j4 /bin/bash --login
+   (
+       set -e
+       LFS=$(realpath -e -- "${LFS:-$HOME/rastakware}")
+       if [[ $LFS -ef / || $LFS -ef "$HOME" || ! -d $LFS/tools/bin ||
+             ! -x $LFS/usr/bin/gcc || ! -x $LFS/usr/bin/env || ! -x $LFS/bin/bash ]]; then
+           printf 'Set LFS to the dedicated Rastakware sysroot after completing chapter 6.\n' >&2
+           exit 1
+       fi
+
+       sudo chown -hR --from="$(id -u)" root:root -- "$LFS"/{usr,var,etc,tools,lib64}
+       sudo mkdir -p -- "$LFS"/{dev,proc,sys,run}
+
+       mountpoint -q "$LFS/dev"     || sudo mount --bind /dev "$LFS/dev"
+       mountpoint -q "$LFS/dev/pts" || sudo mount -t devpts -o gid=5,mode=0620 devpts "$LFS/dev/pts"
+       mountpoint -q "$LFS/proc"    || sudo mount -t proc proc "$LFS/proc"
+       mountpoint -q "$LFS/sys"     || sudo mount -t sysfs sysfs "$LFS/sys"
+       mountpoint -q "$LFS/run"     || sudo mount -t tmpfs tmpfs "$LFS/run"
+
+       if [[ -L $LFS/dev/shm ]]; then
+           shm_dir=$(realpath -m -- /dev/shm)
+           case $shm_dir in
+               /run/*) sudo install -d -m 1777 -- "$LFS$shm_dir" ;;
+               *) printf 'Unexpected /dev/shm target: %s\n' "$shm_dir" >&2; exit 1 ;;
+           esac
+       elif ! mountpoint -q "$LFS/dev/shm"; then
+           sudo mount -t tmpfs -o nosuid,nodev tmpfs "$LFS/dev/shm"
+       fi
+
+       sudo chroot "$LFS" /usr/bin/env -i \
+           PATH=/usr/bin:/usr/sbin HOME=/root TERM="${TERM:-dumb}" \
+           PS1='(rastakware chroot) \u:\w\$ ' \
+           MAKEFLAGS=-j4 TESTSUITEFLAGS=-j4 /bin/bash --login
+   )
    ```
 
 4. **Finish and save the temporary system.** Inside the chroot, follow
@@ -533,8 +558,10 @@ with a working base system from chapter 8.
    the virtual filesystems. Run `sudo bash ./final-system.sh prepare "$IMAGE_ROOT"`
    to reapply the layout to an already copied guest root.
 
-2. **Configure the guest.** Use the mounted image as the sysroot and
-   re-enter it using the [chroot procedure](#building-the-temporary-system).
+2. **Configure the guest.** Set `LFS` to the mounted image. Use the LFS
+   [mount commands](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/kernfs.html)
+   and [chroot command](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/chroot.html)
+   to enter the image.
    Set the hostname, locale, console login, and DHCP/DNS configuration.
    Record the root and ESP filesystem UUIDs with `blkid` and configure
    `/etc/fstab` inside the guest. Create a local test account for the first
