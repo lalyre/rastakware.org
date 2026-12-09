@@ -7,10 +7,9 @@ Rastakware is an experimental GNU/Linux distribution project.
 The [bootstrap script](toolchain.sh) implements the LFS 13.1 (systemd)
 cross-toolchain stage for `x86_64-rastakware-linux-gnu` without multilib. It
 builds Binutils 2.47 and GCC 16.2.0, installs the Linux 7.1.8 API headers, and
-builds glibc 2.44 and Libstdc++. The script's workflow was tested with mock
-build tools, and both glibc patches were tested against the release sources.
-An end-to-end compilation with the real tools is still pending. Rastakware
-still needs a complete base system and a bootable image.
+builds glibc 2.44 and Libstdc++. The cross-toolchain and chapter 6 temporary
+tools were built successfully under WSL, and the temporary chroot opened.
+Rastakware still needs a complete base system and a bootable image.
 
 ## Roadmap
 
@@ -441,13 +440,16 @@ including the required shell and tool aliases.
    (
        set -e
        LFS=$(realpath -e -- "${LFS:-$HOME/rastakware}")
-       if [[ $LFS -ef / || $LFS -ef "$HOME" || ! -d $LFS/tools/bin ||
+       if [[ $LFS -ef / || $LFS -ef "$HOME" || ! -r $LFS/sources/md5sums ||
              ! -x $LFS/usr/bin/gcc || ! -x $LFS/usr/bin/env || ! -x $LFS/bin/bash ]]; then
            printf 'Set LFS to the dedicated Rastakware sysroot after completing chapter 6.\n' >&2
            exit 1
        fi
 
-       sudo chown -hR --from="$(id -u)" root:root -- "$LFS"/{usr,var,etc,tools,lib64}
+       sudo chown -hR --from="$(id -u)" root:root -- "$LFS"/{usr,var,etc,lib64}
+       if [[ -d $LFS/tools ]]; then
+           sudo chown -hR --from="$(id -u)" root:root -- "$LFS/tools"
+       fi
        sudo mkdir -p -- "$LFS"/{dev,proc,sys,run}
 
        mountpoint -q "$LFS/dev"     || sudo mount --bind /dev "$LFS/dev"
@@ -473,14 +475,286 @@ including the required shell and tool aliases.
    )
    ```
 
-4. **Finish and save the temporary system.** Inside the chroot, follow
-   [the rest of chapter 7](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/creatingdirs.html)
-   to create the directory layout and essential account files, then
-   build the remaining tools using the archives in `/sources`. Check
-   that `gcc` can compile, link, and run a test program in the chroot.
-   Take a [temporary-system backup](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/cleanup.html)
-   before starting the final packages. Follow the chapter's unmount and
-   re-entry steps when taking the backup.
+4. **Finish and save the temporary system.** Run the following blocks in
+   order at the `(rastakware chroot)` prompt. The first block creates the
+   accounts and opens a new shell, so `I have no name!` changes to `root`.
+   These steps follow [LFS 13.1 systemd, chapter 7](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/creatingdirs.html).
+
+   **Directories and essential files**
+
+   ```bash
+   (
+       set -e
+       test -r /sources/md5sums
+       test "$(gcc -dumpmachine)" = x86_64-rastakware-linux-gnu
+
+       mkdir -p /{boot,home,mnt,opt,srv} /etc/{opt,sysconfig} /lib/firmware
+       mkdir -p /media/{floppy,cdrom} /usr/lib/locale /usr/{,local/}{include,src}
+       mkdir -p /usr/local/{bin,lib,sbin}
+       mkdir -p /usr/{,local/}share/{color,dict,doc,info,locale,man,misc,terminfo,zoneinfo}
+       mkdir -p /usr/{,local/}share/man/man{1..8}
+       mkdir -p /var/{cache,local,log,mail,opt,spool} /var/lib/{color,misc,locate}
+       install -d -m 0750 /root
+       install -d -m 1777 /tmp /var/tmp
+       ln -sfT /run /var/run
+       ln -sfT /run/lock /var/lock
+       ln -sfT /proc/self/mounts /etc/mtab
+
+       if [[ ! -e /etc/hosts ]]; then
+           printf '127.0.0.1 localhost %s\n::1 localhost\n' "$(hostname)" > /etc/hosts
+       fi
+
+       if [[ ! -e /etc/passwd ]]; then
+           cat > /etc/passwd <<'EOF'
+   root:x:0:0:root:/root:/bin/bash
+   bin:x:1:1:bin:/dev/null:/usr/bin/false
+   daemon:x:6:6:Daemon User:/dev/null:/usr/bin/false
+   messagebus:x:18:18:D-Bus Message Daemon User:/run/dbus:/usr/bin/false
+   systemd-journal-gateway:x:73:73:systemd Journal Gateway:/:/usr/bin/false
+   systemd-journal-remote:x:74:74:systemd Journal Remote:/:/usr/bin/false
+   systemd-journal-upload:x:75:75:systemd Journal Upload:/:/usr/bin/false
+   systemd-network:x:76:76:systemd Network Management:/:/usr/bin/false
+   systemd-resolve:x:77:77:systemd Resolver:/:/usr/bin/false
+   systemd-timesync:x:78:78:systemd Time Synchronization:/:/usr/bin/false
+   systemd-coredump:x:79:79:systemd Core Dumper:/:/usr/bin/false
+   uuidd:x:80:80:UUID Generation Daemon User:/dev/null:/usr/bin/false
+   systemd-oom:x:81:81:systemd Out Of Memory Daemon:/:/usr/bin/false
+   tester:x:101:101::/home/tester:/bin/bash
+   nobody:x:65534:65534:Unprivileged User:/dev/null:/usr/bin/false
+   EOF
+       fi
+
+       if [[ ! -e /etc/group ]]; then
+           cat > /etc/group <<'EOF'
+   root:x:0:
+   bin:x:1:daemon
+   sys:x:2:
+   kmem:x:3:
+   tape:x:4:
+   tty:x:5:
+   daemon:x:6:
+   floppy:x:7:
+   disk:x:8:
+   lp:x:9:
+   dialout:x:10:
+   audio:x:11:
+   video:x:12:
+   utmp:x:13:
+   clock:x:14:
+   cdrom:x:15:
+   adm:x:16:
+   messagebus:x:18:
+   systemd-journal:x:23:
+   input:x:24:
+   mail:x:34:
+   kvm:x:61:
+   systemd-journal-gateway:x:73:
+   systemd-journal-remote:x:74:
+   systemd-journal-upload:x:75:
+   systemd-network:x:76:
+   systemd-resolve:x:77:
+   systemd-timesync:x:78:
+   systemd-coredump:x:79:
+   uuidd:x:80:
+   systemd-oom:x:81:
+   wheel:x:97:
+   tester:x:101:
+   users:x:999:
+   nogroup:x:65534:
+   EOF
+       fi
+
+       install -d -o tester /home/tester
+       touch /var/log/{btmp,lastlog,faillog,wtmp}
+       chgrp utmp /var/log/lastlog
+       chmod 664 /var/log/lastlog
+       chmod 600 /var/log/btmp
+   )
+   if [[ $? -eq 0 ]]; then
+       exec /bin/bash --login
+   fi
+   ```
+
+   **Package setup**
+
+   Paste this helper once in the new shell. It verifies the chroot and
+   extracts each archive into its own working directory.
+
+   ```bash
+   unpack_chroot_source() {
+       local archive=$1 work
+       if [[ ! -r /sources/md5sums || $(gcc -dumpmachine) != x86_64-rastakware-linux-gnu ]]; then
+           printf 'Run this from the Rastakware chroot.\n' >&2
+           return 1
+       fi
+       work=$(mktemp -d /sources/.temporary-build.XXXXXXXX) || return
+       printf 'Building %s in %s\n' "$archive" "$work"
+       tar -xf "/sources/$archive" -C "$work" || return
+       cd "$work/${archive%.tar.*}"
+   }
+   ```
+
+   **Gettext 1.0**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source gettext-1.0.tar.xz
+       ./configure --disable-shared
+       make
+       install -m 0755 gettext-tools/src/{msgfmt,msgmerge,xgettext} /usr/bin/
+   )
+   ```
+
+   **Bison 3.8.2**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source bison-3.8.2.tar.xz
+       ./configure --prefix=/usr --docdir=/usr/share/doc/bison-3.8.2
+       make
+       make install
+   )
+   ```
+
+   **Perl 5.44.0**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source perl-5.44.0.tar.xz
+       perl_lib=/usr/lib/perl5/5.44
+       sh Configure -des -D prefix=/usr -D vendorprefix=/usr -D useshrplib \
+           -D privlib="$perl_lib/core_perl" -D archlib="$perl_lib/core_perl" \
+           -D sitelib="$perl_lib/site_perl" -D sitearch="$perl_lib/site_perl" \
+           -D vendorlib="$perl_lib/vendor_perl" -D vendorarch="$perl_lib/vendor_perl"
+       make
+       make install
+   )
+   ```
+
+   **Zlib 1.3.2 and mpdecimal 4.0.1**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source zlib-1.3.2.tar.gz
+       ./configure --prefix=/usr
+       make
+       make install
+       rm -f /usr/lib/libz.a
+
+       unpack_chroot_source mpdecimal-4.0.1.tar.gz
+       ./configure --prefix=/usr --disable-static --docdir=/usr/share/doc/mpdecimal-4.0.1
+       make
+       make install
+   )
+   ```
+
+   **Python 3.14.7**
+
+   The temporary build can finish with optional modules such as `_ssl`
+   missing. The final package build provides them.
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source Python-3.14.7.tar.xz
+       ./configure --prefix=/usr --enable-shared --without-ensurepip --without-static-libpython
+       make
+       make install
+   )
+   ```
+
+   **Texinfo 7.3**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source texinfo-7.3.tar.xz
+       ./configure --prefix=/usr
+       make
+       make install
+   )
+   ```
+
+   **Util-linux 2.42.2**
+
+   ```bash
+   (
+       set -e
+       unpack_chroot_source util-linux-2.42.2.tar.xz
+       mkdir -p /var/lib/hwclock
+       ./configure --libdir=/usr/lib --runstatedir=/run \
+           --disable-chfn-chsh --disable-login --disable-nologin --disable-su \
+           --disable-setpriv --disable-runuser --disable-pylibmount \
+           --disable-static --disable-liblastlog2 --without-python \
+           --docdir=/usr/share/doc/util-linux-2.42.2 ADJTIME_PATH=/var/lib/hwclock/adjtime
+       make
+       make install
+   )
+   ```
+
+   **Check and clean the temporary system**
+
+   Run this inside the chroot after all eight packages finish. It verifies
+   that GCC can compile and run a native program, then removes the cross-toolchain
+   and temporary documentation. The command keeps the source archives.
+
+   ```bash
+   (
+       set -e
+       test -r /sources/md5sums
+       test "$(gcc -dumpmachine)" = x86_64-rastakware-linux-gnu
+       probe=$(mktemp -d /tmp/rastakware-gcc.XXXXXXXX)
+       printf 'int main(void) { return 0; }\n' > "$probe/main.c"
+       gcc "$probe/main.c" -o "$probe/main"
+       "$probe/main"
+       rm -f "$probe/main" "$probe/main.c"
+       rmdir "$probe"
+
+       rm -rf /usr/share/{info,man,doc}/*
+       find /usr/lib -name '*.la' -delete
+       if [[ -d /usr/libexec ]]; then
+           find /usr/libexec -name '*.la' -delete
+       fi
+       rm -rf /tools
+       printf 'Temporary system ready.\n'
+   )
+   ```
+
+   **Save a backup before chapter 8**
+
+   Type `exit` to leave the chroot. Run this next block at your normal WSL
+   prompt. It saves the system and source archives, leaving the compilation
+   work directories out of the backup.
+
+   ```bash
+   (
+       set -e
+       LFS=$(realpath -e -- "${LFS:-$HOME/rastakware}")
+       test ! "$LFS" -ef /
+       test ! "$LFS" -ef "$HOME"
+       test -r "$LFS/sources/md5sums"
+       test -x "$LFS/usr/bin/gcc"
+       cd "$HOME"
+
+       for directory in dev/shm dev/pts sys proc run dev; do
+           if mountpoint -q "$LFS/$directory"; then
+               sudo umount -- "$LFS/$directory"
+           fi
+       done
+
+       backup=$(mktemp --suffix=.tar.xz "$HOME/rastakware-temporary.XXXXXXXX")
+       sudo tar --one-file-system \
+           --exclude='./.toolchain-build.*' --exclude='./sources/.temporary-build.*' \
+           -C "$LFS" -cJpf - . > "$backup"
+       printf 'Temporary system backup: %s\n' "$backup"
+   )
+   ```
+
+   Use the **Enter the chroot** block above again before starting chapter 8.
 
 ## Building the final base system
 
