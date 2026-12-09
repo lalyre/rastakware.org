@@ -22,7 +22,7 @@ console in a virtual machine.
 | 1. Validate the cross-toolchain | Prepare a Linux build host, verify the sources, and run the [bootstrap](#building-the-cross-toolchain). | A real build completes and the cross-compilers link C and C++ programs against the target libraries. |
 | 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. |
 | 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. |
-| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Configure mounts, networking, and the console, then install the kernel and GRUB. | The kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. |
+| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install the kernel and GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. |
 | 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. |
 
 The desktop environment, installer, and package manager are planned for after
@@ -195,6 +195,18 @@ The verified inputs are available at `/sources`.
 The resulting userspace is ready for [system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html),
 the kernel build, and the first VM boot.
 
+### Final filesystem layout
+
+Rastakware keeps systemd and the LFS merged `/usr` layout in the final image.
+The layout follows the [FHS 3.0 hierarchy](documentation/fhs-3.0.html) with a
+documented deviation from §3.9. The `/lib` symlink makes all of `/usr/lib`
+visible under `/lib`, which the FHS reserves for essential libraries and
+kernel modules. [Systemd 261 requires merged `/usr`](https://raw.githubusercontent.com/systemd/systemd/v261/README).
+
+`final-system.sh` fills in the required local hierarchy and checks the
+merged `/usr` links, essential paths, and other selected FHS requirements.
+A successful check reports the accepted §3.9 deviation.
+
 ## Booting the system in a VM
 
 The initial test target is an x86-64 QEMU VM with 64-bit UEFI firmware
@@ -209,12 +221,27 @@ with a working base system from chapter 8.
    and the ESP at `boot/efi` under that path. Exit the original chroot and
    unmount its virtual filesystems before copying the completed base
    system. Preserve numeric ownership, symlinks, and extended attributes
-   on the target partition. Leave the build work directories and archive
-   cache out of the image. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
+   on the target partition. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
 
    ```bash
    qemu-img create -f qcow2 rastakware-dev.qcow2 16G
    ```
+
+   From the Linux build host and repository root, set `LFS` to the completed
+   build root and `IMAGE_ROOT` to the absolute path where the guest root
+   partition is mounted. Copy to the fresh image and prepare the final
+   filesystem before entering its chroot.
+
+   ```bash
+   sudo bash ./final-system.sh stage \
+       "${LFS:?Set LFS to the completed build root}" \
+       "${IMAGE_ROOT:?Set IMAGE_ROOT to the mounted guest root}"
+   ```
+
+   `stage` uses `rsync` to preserve ownership and metadata. It excludes the
+   cross-toolchain, source archives, build work directories, and contents of
+   the virtual filesystems. Run `sudo bash ./final-system.sh prepare "$IMAGE_ROOT"`
+   to reapply the layout to an already copied guest root.
 
 2. **Configure the guest.** Use the mounted image as the sysroot and
    re-enter it using the [chroot procedure](#building-the-temporary-system).
@@ -242,8 +269,10 @@ with a working base system from chapter 8.
    grub-script-check /boot/grub/grub.cfg
    ```
 
-4. **Boot and test.** Leave the chroot, unmount the guest filesystems,
-   and detach the image from the build VM. On the QEMU host, set
+4. **Boot and test.** Leave the chroot and unmount its virtual filesystems.
+   Run `sudo bash ./final-system.sh check "$IMAGE_ROOT"` from the build
+   host while the root partition is still mounted. Then unmount and detach
+   the image from the build VM. On the QEMU host, set
    `OVMF_CODE` and `OVMF_VARS` to matching firmware code and variable
    template files supplied by your OVMF package. Use a private copy of
    the variable template for each new VM. [QEMU invocation reference](https://www.qemu.org/docs/master/system/invocation.html)
@@ -270,7 +299,9 @@ with a working base system from chapter 8.
    getent ahostsv4 linuxfromscratch.org
    ```
 
-   Save the boot log and the VM settings.
+   Make a copy of `final-system.sh` available under `/tmp` in the booted guest
+   and run `bash /tmp/final-system.sh check-running` to check the live mounts
+   and device nodes. Save the check output, boot log, and VM settings.
 
 ## Publishing a preview
 
@@ -296,8 +327,9 @@ with a working base system from chapter 8.
 3. **Publish a GitHub pre-release.** Tag the exact build commit, for
    example `v0.1.0-alpha.1`, and create a draft release. Attach the
    image, checksum, and build manifest. Include firmware and VM settings,
-   checksum and first-login instructions, test results, and known
-   limitations in the release notes. The manifest should identify the
+   checksum and first-login instructions, test results, the [FHS §3.9
+   deviation](#final-filesystem-layout), and known limitations in the release
+   notes. The manifest should identify the
    source versions, patch revisions, kernel configuration, and build
    recipes. Check the redistribution terms for the bundled packages
    and provide the required license notices and source materials.
