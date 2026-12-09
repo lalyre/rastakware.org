@@ -63,28 +63,13 @@ next section. The guide uses three sibling directories in your Linux home:
 
 ### Download and verify the inputs
 
-Run this in Bash to fetch the seven archives and two patches used by
-`toolchain.sh`. The URLs and expected checksums come from the versioned
-[LFS 13.1 download directory](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/).
+Fetch the seven archives and two patches used by `toolchain.sh`. The
+downloader reads their URLs from `toolchain.csv` and `patches.csv`, reuses
+valid files already on disk, and verifies them against the published
+[LFS 13.1 checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
 
 ```bash
-(
-    set -e
-    sources="$HOME/rastakware-sources"
-    release=https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd
-    mkdir -p "$sources"
-    cd "$sources"
-    curl -fsSLO "$release/wget-list"
-    curl -fsSLO "$release/md5sums"
-
-    for file in binutils-2.47.tar.xz gcc-16.2.0.tar.xz linux-7.1.8.tar.xz \
-                glibc-2.44.tar.xz gmp-6.3.0.tar.xz mpfr-4.2.2.tar.xz mpc-1.4.1.tar.xz \
-                glibc-fhs-1.patch glibc-2.44-upstream_fixes-1.patch; do
-        url=$(awk -F / -v file="$file" '$NF == file { print; exit }' wget-list)
-        curl -fL "${url:?Missing URL for $file}" -o "$file"
-        md5sum --check <<< "$(awk -v file="$file" '$2 == file { print }' md5sums)"
-    done
-)
+python3 "$HOME/rastakware.org/fetch-sources.py" bootstrap "$HOME/rastakware-sources"
 ```
 
 ### Run the build
@@ -115,31 +100,15 @@ Work in a dedicated Linux build environment and complete the
 [LFS host checks](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/hostreqs.html),
 including the required shell and tool aliases.
 
-1. **Stage the full source set.** Copy the inputs from the cross-toolchain
-   build into `$LFS/sources`, where they will also be visible from inside the
-   chroot. Download the rest of the files listed in the systemd checksum
-   manifest and verify the full set before building.
+1. **Stage the full source set.** Populate `$LFS/sources`, where the inputs
+   will also be visible from inside the chroot. The downloader reads
+   `toolchain.csv`, `system.csv`, and `patches.csv`, reuses verified files
+   from the bootstrap cache, and verifies the full LFS source set.
 
    ```bash
    export LFS="$HOME/rastakware"
-   (
-       set -e
-       mkdir -p "$LFS/sources"
-       cp -an "$HOME/rastakware-sources/." "$LFS/sources/"
-       cd "$LFS/sources"
-       release=https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd
-       curl -fsSLO "$release/wget-list"
-       curl -fsSLO "$release/md5sums"
-
-       while read -r checksum file; do
-           if [[ ! -s $file ]] ||
-               ! printf '%s  %s\n' "$checksum" "$file" | md5sum --status --check; then
-               url=$(awk -F / -v file="$file" '$NF == file { print; exit }' wget-list)
-               curl -fL "${url:?Missing URL for $file}" -o "$file"
-           fi
-       done < md5sums
-       md5sum --check md5sums
-   )
+   python3 "$HOME/rastakware.org/fetch-sources.py" system \
+       "$LFS/sources" "$HOME/rastakware-sources"
    ```
 
 2. **Cross-compile the temporary tools.** In a dedicated Bash session on
@@ -374,6 +343,10 @@ The version in a patch row is the target package version.
 - [system.csv](system.csv) lists the remaining base system sources and supplemental archives.
 - [patches.csv](patches.csv) lists the patches required by the book and upstream
   patch series for the listed GNU sources.
+
+`fetch-sources.py` takes download URLs from these inventories and selects
+the files covered by the LFS 13.1 systemd checksum manifest. Additional
+upstream patch series are listed below for manual use.
 
 Use the [LFS build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/)
 with the [upstream checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
