@@ -761,32 +761,2016 @@ including the required shell and tool aliases.
 
 ## Building the final base system
 
-Start from the completed chapter 7 system. If you exited to take the backup,
-run the [Enter the chroot](#enter-the-chroot) block to remount the virtual
-filesystems and reopen the chroot. The
-package recipes in this stage run as root **inside the target chroot**.
-The verified inputs are available at `/sources`.
+Run the following blocks **as root inside the Rastakware chroot**, in order.
+If you exited after the backup, run [Enter the chroot](#enter-the-chroot)
+first. Start with **Build setup**, then copy one package block at a time.
 
-1. **Build in chapter order.** Follow [LFS chapter 8](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/introduction.html)
-   starting with Man-pages and Iana-Etc. The chapter gives the build and
-   installation order for the final glibc, GCC, Bash, core utilities,
-   systemd, and their dependencies. Use [system.csv](system.csv) as the
-   source inventory and [patches.csv](patches.csv) for patch URLs. For each
-   build, use the patches specified by its recipe and any applicable LFS
-   errata or security advisories.
-2. **Record and test each build.** Record the source version, patches,
-   configure options, and test results for each package. Run the tests
-   called for by the book and resolve unexpected failures before moving
-   on. Keep the chapter 7 backup available for retries.
-3. **Check the final userspace.** Finish [chapter 8 cleanup](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/cleanup.html).
-   In its temporary-compiler cleanup command, use the Rastakware prefix
-   `x86_64-rastakware-linux-gnu` in place of `x86_64-lfs-linux-gnu`. In the
-   chroot, check that the final GCC and G++ can build and run test programs,
-   that `getconf GNU_LIBC_VERSION` reports the expected glibc version, and
-   that `/usr/lib/systemd/systemd --version` succeeds.
+Tests that exit with an error pause the build. Read the failure above the
+prompt and compare it with the package recipe before deciding whether to
+continue. Keep the chapter 7 backup for retries.
+
+### Build setup
+
+```bash
+unpack_final_source() {
+    local archive=$1 directory=$2 work
+    if [[ $EUID -ne 0 || ! -r /sources/md5sums || ! -x /usr/bin/gcc ]]; then
+        printf 'Run this from the Rastakware chroot.\n' >&2
+        return 1
+    fi
+    work=$(mktemp -d /sources/.temporary-build.XXXXXXXX) || return
+    chmod 0755 "$work" || return
+    printf 'Building %s in %s\n' "$archive" "$work"
+    tar -xf "/sources/$archive" -C "$work" || return
+    cd "$work/$directory"
+}
+
+run_final_test() {
+    local status answer
+    if "$@"; then
+        return 0
+    else
+        status=$?
+    fi
+    printf 'Test command failed (status %s). Review the test output.\n' "$status" > /dev/tty
+    printf 'Continue installing this package? [y/N] ' > /dev/tty
+    read -r answer < /dev/tty || return "$status"
+    if [[ $answer != y && $answer != Y ]]; then
+        return "$status"
+    fi
+}
+
+export -f unpack_final_source run_final_test
+```
+
+### Man-pages-6.18
+
+```bash
+(
+    set -e
+    unpack_final_source man-pages-6.18.tar.xz man-pages-6.18
+
+    rm -v man3/crypt*
+
+    make -R GIT=false prefix=/usr install
+)
+```
+
+### Iana-Etc-20260805
+
+```bash
+(
+    set -e
+    unpack_final_source iana-etc-20260805.tar.gz iana-etc-20260805
+
+    cp -v services protocols /etc
+)
+```
+
+### Glibc-2.44
+
+The test suite can take a while. For a failed run, use the test list for this version to identify known failures. This image uses UTC initially.
+
+```bash
+(
+    set -e
+    unpack_final_source glibc-2.44.tar.xz glibc-2.44
+
+    patch -Np1 -i /sources/glibc-fhs-1.patch
+
+    patch -Np1 -i /sources/glibc-2.44-upstream_fixes-1.patch
+
+    mkdir -v build
+    cd       build
+
+    ../configure --prefix=/usr                   \
+                 --disable-werror                \
+                 --disable-nscd                  \
+                 libc_cv_slibdir=/usr/lib        \
+                 --enable-stack-protector=strong \
+                 --enable-kernel=5.10
+
+    make
+
+    run_final_test make check
+
+    touch /etc/ld.so.conf
+
+    sed '/test-installation/s@$(PERL)@echo not running@' -i ../Makefile
+
+    make install
+
+    sed '/RTLDLIST=/s@/usr@@g' -i /usr/bin/ldd
+
+    localedef -i C -f UTF-8 C.UTF-8
+    localedef -i cs_CZ -f UTF-8 cs_CZ.UTF-8
+    localedef -i de_DE -f ISO-8859-1 de_DE
+    localedef -i de_DE@euro -f ISO-8859-15 de_DE@euro
+    localedef -i de_DE -f UTF-8 de_DE.UTF-8
+    localedef -i el_GR -f ISO-8859-7 el_GR
+    localedef -i en_GB -f ISO-8859-1 en_GB
+    localedef -i en_GB -f UTF-8 en_GB.UTF-8
+    localedef -i en_HK -f ISO-8859-1 en_HK
+    localedef -i en_PH -f ISO-8859-1 en_PH
+    localedef -i en_US -f ISO-8859-1 en_US
+    localedef -i en_US -f UTF-8 en_US.UTF-8
+    localedef -i es_ES -f ISO-8859-15 es_ES@euro
+    localedef -i es_MX -f ISO-8859-1 es_MX
+    localedef -i fa_IR -f UTF-8 fa_IR
+    localedef -i fr_FR -f ISO-8859-1 fr_FR
+    localedef -i fr_FR@euro -f ISO-8859-15 fr_FR@euro
+    localedef -i fr_FR -f UTF-8 fr_FR.UTF-8
+    localedef -i is_IS -f ISO-8859-1 is_IS
+    localedef -i is_IS -f UTF-8 is_IS.UTF-8
+    localedef -i it_IT -f ISO-8859-1 it_IT
+    localedef -i it_IT -f ISO-8859-15 it_IT@euro
+    localedef -i it_IT -f UTF-8 it_IT.UTF-8
+    localedef -i ja_JP -f EUC-JP ja_JP
+    localedef -i ja_JP -f UTF-8 ja_JP.UTF-8
+    localedef -i nl_NL@euro -f ISO-8859-15 nl_NL@euro
+    localedef -i ru_RU -f KOI8-R ru_RU.KOI8-R
+    localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+    localedef -i se_NO -f UTF-8 se_NO.UTF-8
+    localedef -i ta_IN -f UTF-8 ta_IN.UTF-8
+    localedef -i tr_TR -f UTF-8 tr_TR.UTF-8
+    localedef -i zh_CN -f GB18030 zh_CN.GB18030
+    localedef -i zh_HK -f BIG5-HKSCS zh_HK.BIG5-HKSCS
+    localedef -i zh_TW -f UTF-8 zh_TW.UTF-8
+
+    cat > /etc/nsswitch.conf << "EOF"
+# Begin /etc/nsswitch.conf
+
+passwd: files systemd
+group: files systemd
+shadow: files systemd
+
+hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
+networks: files
+
+protocols: files
+services: files
+ethers: files
+rpc: files
+
+# End /etc/nsswitch.conf
+EOF
+
+    tar -xf /sources/tzdata2026c.tar.gz
+
+    ZONEINFO=/usr/share/zoneinfo
+    mkdir -pv $ZONEINFO/{posix,right}
+
+    for tz in etcetera southamerica northamerica europe africa antarctica  \
+              asia australasia backward; do
+        zic -L /dev/null   -d $ZONEINFO       ${tz}
+        zic -L /dev/null   -d $ZONEINFO/posix ${tz}
+        zic -L leapseconds -d $ZONEINFO/right ${tz}
+    done
+
+    cp -v zone.tab zone1970.tab iso3166.tab $ZONEINFO
+    zic -d $ZONEINFO -p Etc/UTC
+    unset ZONEINFO tz
+    ln -sfT /usr/share/zoneinfo/Etc/UTC /etc/localtime
+
+    cat > /etc/ld.so.conf << "EOF"
+# Begin /etc/ld.so.conf
+/usr/local/lib
+/opt/lib
+
+EOF
+
+    cat >> /etc/ld.so.conf << "EOF"
+# Add an include directory
+include /etc/ld.so.conf.d/*.conf
+
+EOF
+    mkdir -pv /etc/ld.so.conf.d
+)
+```
+
+### Zlib-1.3.2
+
+```bash
+(
+    set -e
+    unpack_final_source zlib-1.3.2.tar.gz zlib-1.3.2
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    rm -fv /usr/lib/libz.a
+)
+```
+
+### Bzip2-1.0.8
+
+```bash
+(
+    set -e
+    unpack_final_source bzip2-1.0.8.tar.gz bzip2-1.0.8
+
+    patch -Np1 -i /sources/bzip2-1.0.8-install_docs-1.patch
+
+    sed -i 's@\(ln -s -f \)$(PREFIX)/bin/@\1@' Makefile
+
+    sed -i "s@(PREFIX)/man@(PREFIX)/share/man@g" Makefile
+
+    make -f Makefile-libbz2_so
+    make clean
+
+    make
+
+    make PREFIX=/usr install
+
+    cp -av libbz2.so.* /usr/lib
+    ln -sfv libbz2.so.1.0.8 /usr/lib/libbz2.so
+
+    ln -sfv libbz2.so.1.0.8 /usr/lib/libbz2.so.1
+
+    cp -v bzip2-shared /usr/bin/bzip2
+    for i in /usr/bin/{bzcat,bunzip2}; do
+      ln -sfv bzip2 $i
+    done
+
+    rm -fv /usr/lib/libbz2.a
+)
+```
+
+### Xz-5.8.3
+
+```bash
+(
+    set -e
+    unpack_final_source xz-5.8.3.tar.xz xz-5.8.3
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/xz-5.8.3
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Lz4-1.10.0
+
+```bash
+(
+    set -e
+    unpack_final_source lz4-1.10.0.tar.gz lz4-1.10.0
+
+    make BUILD_STATIC=no PREFIX=/usr
+
+    run_final_test make -j1 check
+
+    make BUILD_STATIC=no PREFIX=/usr install
+)
+```
+
+### Zstd-1.5.7
+
+```bash
+(
+    set -e
+    unpack_final_source zstd-1.5.7.tar.gz zstd-1.5.7
+
+    make prefix=/usr
+
+    run_final_test make check
+
+    make prefix=/usr install
+
+    rm -v /usr/lib/libzstd.a
+)
+```
+
+### File-5.48
+
+```bash
+(
+    set -e
+    unpack_final_source file-5.48.tar.gz file-5.48
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Readline-8.3
+
+```bash
+(
+    set -e
+    unpack_final_source readline-8.3.tar.gz readline-8.3
+
+    sed -i '/MV.*old/d' Makefile.in
+    sed -i '/{OLDSUFF}/c:' support/shlib-install
+
+    sed -i 's/-Wl,-rpath,[^ ]*//' support/shobj-conf
+
+    sed -e '270a\
+         else\
+           chars_avail = 1;'      \
+        -e '288i\   result = -1;' \
+        -i.orig input.c
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --with-curses    \
+                --docdir=/usr/share/doc/readline-8.3
+
+    make SHLIB_LIBS="-lncursesw"
+
+    make install
+)
+```
+
+### Pcre2-10.47
+
+```bash
+(
+    set -e
+    unpack_final_source pcre2-10.47.tar.bz2 pcre2-10.47
+
+    ./configure --prefix=/usr                       \
+                --docdir=/usr/share/doc/pcre2-10.47 \
+                --enable-unicode                    \
+                --enable-jit                        \
+                --enable-pcre2-16                   \
+                --enable-pcre2-32                   \
+                --enable-pcre2grep-libz             \
+                --enable-pcre2grep-libbz2           \
+                --enable-pcre2test-libreadline      \
+                --disable-static
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### M4-1.4.21
+
+```bash
+(
+    set -e
+    unpack_final_source m4-1.4.21.tar.xz m4-1.4.21
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Bc-7.0.3
+
+```bash
+(
+    set -e
+    unpack_final_source bc-7.0.3.tar.xz bc-7.0.3
+
+    CC='gcc -std=c99' ./configure --prefix=/usr -G -O3 -r
+
+    make
+
+    run_final_test make test
+
+    make install
+)
+```
+
+### Flex-2.6.4
+
+```bash
+(
+    set -e
+    unpack_final_source flex-2.6.4.tar.gz flex-2.6.4
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/flex-2.6.4
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    ln -sv flex   /usr/bin/lex
+    ln -sv flex.1 /usr/share/man/man1/lex.1
+)
+```
+
+### Tcl-8.6.18
+
+```bash
+(
+    set -e
+    unpack_final_source tcl8.6.18-src.tar.gz tcl8.6.18
+
+    SRCDIR=$(pwd)
+    cd unix
+    ./configure --prefix=/usr           \
+                --mandir=/usr/share/man \
+                --disable-rpath
+
+    make
+
+    sed -e "s|$SRCDIR/unix|/usr/lib|" \
+        -e "s|$SRCDIR|/usr/include|"  \
+        -i tclConfig.sh
+
+    sed -e "s|$SRCDIR/unix/pkgs/tdbc1.1.13|/usr/lib/tdbc1.1.13|" \
+        -e "s|$SRCDIR/pkgs/tdbc1.1.13/generic|/usr/include|"     \
+        -e "s|$SRCDIR/pkgs/tdbc1.1.13/library|/usr/lib/tcl8.6|"  \
+        -e "s|$SRCDIR/pkgs/tdbc1.1.13|/usr/include|"             \
+        -i pkgs/tdbc1.1.13/tdbcConfig.sh
+
+    sed -e "s|$SRCDIR/unix/pkgs/itcl4.3.7|/usr/lib/itcl4.3.7|" \
+        -e "s|$SRCDIR/pkgs/itcl4.3.7/generic|/usr/include|"    \
+        -e "s|$SRCDIR/pkgs/itcl4.3.7|/usr/include|"            \
+        -i pkgs/itcl4.3.7/itclConfig.sh
+
+    unset SRCDIR
+
+    run_final_test env LC_ALL=C.UTF-8 make test
+
+    make install
+    chmod 644 /usr/lib/libtclstub8.6.a
+
+    chmod -v u+w /usr/lib/libtcl8.6.so
+
+    make install-private-headers
+
+    ln -sfv tclsh8.6 /usr/bin/tclsh
+
+    mv -v /usr/share/man/man3/{Thread,Tcl_Thread}.3
+)
+```
+
+### Expect-5.45.4
+
+```bash
+(
+    set -e
+    unpack_final_source expect5.45.4.tar.gz expect5.45.4
+
+    python3 -c 'from pty import spawn; spawn(["echo", "ok"])'
+
+    patch -Np1 -i /sources/expect-5.45.4-gcc15-1.patch
+
+    ./configure --prefix=/usr           \
+                --with-tcl=/usr/lib     \
+                --enable-shared         \
+                --disable-rpath         \
+                --mandir=/usr/share/man \
+                --with-tclinclude=/usr/include
+
+    make
+
+    run_final_test make test
+
+    make install
+    ln -svf expect5.45.4/libexpect5.45.4.so /usr/lib
+)
+```
+
+### DejaGNU-1.6.3
+
+```bash
+(
+    set -e
+    unpack_final_source dejagnu-1.6.3.tar.gz dejagnu-1.6.3
+
+    mkdir -v build
+    cd       build
+
+    ../configure --prefix=/usr
+    makeinfo --html --no-split -o doc/dejagnu.html ../doc/dejagnu.texi
+    makeinfo --plaintext       -o doc/dejagnu.txt  ../doc/dejagnu.texi
+
+    run_final_test make check
+
+    make install
+    install -v -dm755  /usr/share/doc/dejagnu-1.6.3
+    install -v -m644   doc/dejagnu.{html,txt} /usr/share/doc/dejagnu-1.6.3
+)
+```
+
+### Ninja-1.13.2
+
+```bash
+(
+    set -e
+    unpack_final_source ninja-1.13.2.tar.gz ninja-1.13.2
+
+    python3 configure.py --bootstrap --verbose
+
+    install -vm755 ninja /usr/bin/
+    install -vDm644 misc/bash-completion /usr/share/bash-completion/completions/ninja
+    install -vDm644 misc/zsh-completion  /usr/share/zsh/site-functions/_ninja
+)
+```
+
+### Pkgconf-3.0.5
+
+```bash
+(
+    set -e
+    unpack_final_source pkgconf-3.0.5.tar.xz pkgconf-3.0.5
+
+    tar -xf /sources/meson-1.12.0.tar.gz
+
+    mkdir build
+    cd    build
+
+    python3 ../meson-1.12.0/meson.py setup --prefix=/usr --buildtype=release ..
+
+    ninja
+
+    run_final_test ninja test
+
+    ninja install
+    mv /usr/share/doc/pkgconf{,-3.0.5}
+
+    ln -sv pkgconf   /usr/bin/pkg-config
+    ln -sv pkgconf.1 /usr/share/man/man1/pkg-config.1
+)
+```
+
+### Binutils-2.47
+
+```bash
+(
+    set -e
+    unpack_final_source binutils-2.47.tar.xz binutils-2.47
+
+    mkdir -v build
+    cd       build
+
+    ../configure --prefix=/usr       \
+                 --sysconfdir=/etc   \
+                 --enable-ld=default \
+                 --enable-plugins    \
+                 --enable-shared     \
+                 --disable-werror    \
+                 --enable-64-bit-bfd \
+                 --enable-new-dtags  \
+                 --with-system-zlib  \
+                 --with-lib-path=/usr/lib \
+                 --enable-default-hash-style=gnu
+
+    make tooldir=/usr
+
+    run_final_test make -k check
+
+    find . -name '*.log' -exec grep -H '^FAIL:' {} + || true
+
+    make tooldir=/usr install
+
+    rm -rfv /usr/lib/lib{bfd,ctf,ctf-nobfd,gprofng,opcodes,sframe}.a \
+            /usr/share/doc/gprofng/
+)
+```
+
+### GMP-6.3.0
+
+```bash
+(
+    set -e
+    unpack_final_source gmp-6.3.0.tar.xz gmp-6.3.0
+
+    sed -i '/long long t1;/,+1s/()/(...)/' configure
+
+    ./configure --prefix=/usr    \
+                --enable-cxx     \
+                --disable-static \
+                --docdir=/usr/share/doc/gmp-6.3.0
+
+    make
+    make html
+
+    run_final_test make check
+
+    cat $(find -name '*.log') | grep -c ^PASS
+
+    make install
+    make install-html
+)
+```
+
+### MPFR-4.2.2
+
+```bash
+(
+    set -e
+    unpack_final_source mpfr-4.2.2.tar.xz mpfr-4.2.2
+
+    ./configure --prefix=/usr        \
+                --disable-static     \
+                --enable-thread-safe \
+                --docdir=/usr/share/doc/mpfr-4.2.2
+
+    make
+    make html
+
+    run_final_test make check
+
+    make install
+    make install-html
+)
+```
+
+### MPC-1.4.1
+
+```bash
+(
+    set -e
+    unpack_final_source mpc-1.4.1.tar.xz mpc-1.4.1
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/mpc-1.4.1
+
+    make
+    make html
+
+    run_final_test make check
+
+    make install
+    make install-html
+)
+```
+
+### Attr-2.6.0
+
+```bash
+(
+    set -e
+    unpack_final_source attr-2.6.0.tar.gz attr-2.6.0
+
+    ./configure --prefix=/usr     \
+                --disable-static  \
+                --sysconfdir=/etc \
+                --docdir=/usr/share/doc/attr-2.6.0
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Acl-2.4.0
+
+```bash
+(
+    set -e
+    unpack_final_source acl-2.4.0.tar.xz acl-2.4.0
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/acl-2.4.0
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Libcap-2.78
+
+```bash
+(
+    set -e
+    unpack_final_source libcap-2.78.tar.xz libcap-2.78
+
+    sed -i '/install -m.*STA/d' libcap/Makefile
+
+    make prefix=/usr lib=lib
+
+    run_final_test make test
+
+    make prefix=/usr lib=lib install
+)
+```
+
+### Libxcrypt-4.5.2
+
+```bash
+(
+    set -e
+    unpack_final_source libxcrypt-4.5.2.tar.xz libxcrypt-4.5.2
+
+    sed -i '/strchr/s/const//' lib/crypt-{sm3,gost}-yescrypt.c
+
+    ./configure --prefix=/usr                \
+                --enable-hashes=strong,glibc \
+                --enable-obsolete-api=no     \
+                --disable-static             \
+                --disable-failure-tokens
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Shadow-4.20.2
+
+After this block completes, run the separate password command below.
+
+```bash
+(
+    set -e
+    unpack_final_source shadow-4.20.2.tar.xz shadow-4.20.2
+
+    find man -name Makefile.in -exec sed -i 's/getspnam\.3 / /' {} \;
+    find man -name Makefile.in -exec sed -i 's/passwd\.5 / /'   {} \;
+
+    sed -e 's:#ENCRYPT_METHOD SHA512:ENCRYPT_METHOD YESCRYPT:' \
+        -e 's:/var/spool/mail:/var/mail:'                      \
+        -e '/PATH=/{s@/sbin:@@;s@/bin:@@}'                     \
+        -i etc/login.defs
+
+    touch /usr/bin/passwd
+    ./configure --sysconfdir=/etc   \
+                --disable-static    \
+                --with-{b,yes}crypt \
+                --without-libbsd    \
+                --disable-logind    \
+                --with-group-name-max-length=32
+
+    make
+
+    make exec_prefix=/usr install
+    make -C man install-man
+
+    pwconv
+
+    grpconv
+
+    mkdir -p /etc/default
+    useradd -D --gid 999
+
+    sed -i '/MAIL/s/yes/no/' /etc/default/useradd
+
+    touch /etc/sub{u,g}id
+)
+```
+
+```bash
+passwd root
+```
+
+### Gawk-5.4.1
+
+```bash
+(
+    set -e
+    unpack_final_source gawk-5.4.1.tar.xz gawk-5.4.1
+
+    sed -i 's/extras//' Makefile.in
+
+    ./configure --prefix=/usr
+
+    make
+
+    chown -R tester .
+    run_final_test su tester -c "PATH=$PATH make check"
+
+    rm -f /usr/bin/gawk-5.4.1
+    make install
+
+    ln -sv gawk.1 /usr/share/man/man1/awk.1
+)
+```
+
+### GCC-16.2.0
+
+The GCC test suite can take a long time. The block prints the test summary before installing GCC.
+
+```bash
+(
+    set -e
+    unpack_final_source gcc-16.2.0.tar.xz gcc-16.2.0
+
+    case $(uname -m) in
+      x86_64)
+        sed -e '/m64=/s/lib64/lib/' \
+            -i.orig gcc/config/i386/t-linux64
+      ;;
+    esac
+
+    mkdir -v build
+    cd       build
+
+    ../configure --prefix=/usr            \
+                 LD=ld                    \
+                 --enable-languages=c,c++ \
+                 --enable-default-pie     \
+                 --enable-default-ssp     \
+                 --enable-host-pie        \
+                 --enable-targets=all     \
+                 --disable-multilib       \
+                 --disable-bootstrap      \
+                 --disable-fixincludes    \
+                 --with-system-zlib
+
+    make
+
+    ulimit -s -H unlimited
+
+    chown -R tester .
+    gcc_test_status=0
+    su tester -c "PATH=$PATH make -k check" || gcc_test_status=$?
+
+    ../contrib/test_summary -t
+    if (( gcc_test_status != 0 )); then
+        run_final_test bash -c 'exit "$1"' gcc-test "$gcc_test_status"
+    fi
+
+    make install
+
+    gcc_include=$(gcc -print-file-name=include)
+    chown -R root:root "$gcc_include"
+    if [[ -d ${gcc_include}-fixed ]]; then
+        chown -R root:root "${gcc_include}-fixed"
+    fi
+
+    ln -svr /usr/bin/cpp /usr/lib
+
+    ln -sv gcc.1 /usr/share/man/man1/cc.1
+
+    ln -sfvr $(gcc -print-prog-name=liblto_plugin.so) /usr/lib/bfd-plugins/
+
+    echo 'int main(){}' | cc -x c - -v -Wl,--verbose &> dummy.log
+    readelf -l a.out | grep ': /lib'
+
+    grep -E -o '/usr/lib.*/S?crt[1in].*succeeded' dummy.log
+
+    grep -B4 '^ /usr/include' dummy.log || true
+
+    grep 'SEARCH.*/usr/lib' dummy.log |sed 's|; |\n|g' || true
+
+    grep "/lib.*/libc.so.6 " dummy.log || true
+
+    grep found dummy.log || true
+
+    rm -v a.out dummy.log
+
+    mkdir -pv /usr/share/gdb/auto-load/usr/lib
+    mv -v /usr/lib/*gdb.py /usr/share/gdb/auto-load/usr/lib
+)
+```
+
+### Ncurses-6.6
+
+```bash
+(
+    set -e
+    unpack_final_source ncurses-6.6.tar.gz ncurses-6.6
+
+    ./configure --prefix=/usr           \
+                --mandir=/usr/share/man \
+                --with-shared           \
+                --without-debug         \
+                --without-normal        \
+                --with-cxx-shared       \
+                --enable-pc-files       \
+                --with-pkg-config-libdir=/usr/lib/pkgconfig
+
+    make
+
+    make DESTDIR=$PWD/dest install
+    sed -e 's/^#if.*XOPEN.*$/#if 1/' \
+        -i dest/usr/include/curses.h
+    cp --remove-destination -av dest/* /
+
+    for lib in ncurses form panel menu ; do
+        ln -sfv lib${lib}w.so /usr/lib/lib${lib}.so
+        ln -sfv ${lib}w.pc    /usr/lib/pkgconfig/${lib}.pc
+    done
+
+    ln -sfv libncursesw.so /usr/lib/libcurses.so
+)
+```
+
+### Sed-4.10
+
+```bash
+(
+    set -e
+    unpack_final_source sed-4.10.tar.xz sed-4.10
+
+    ./configure --prefix=/usr
+
+    make
+    make html
+
+    chown -R tester .
+    run_final_test su tester -c "PATH=$PATH make check"
+
+    make install
+    install -vDm644 doc/sed.html -t /usr/share/doc/sed-4.10
+)
+```
+
+### Psmisc-23.7
+
+```bash
+(
+    set -e
+    unpack_final_source psmisc-23.7.tar.xz psmisc-23.7
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Gettext-1.0
+
+```bash
+(
+    set -e
+    unpack_final_source gettext-1.0.tar.xz gettext-1.0
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/gettext-1.0
+
+    make
+
+    run_final_test make check
+
+    make install
+    chmod -v 0755 /usr/lib/preloadable_libintl.so
+)
+```
+
+### Bison-3.8.2
+
+```bash
+(
+    set -e
+    unpack_final_source bison-3.8.2.tar.xz bison-3.8.2
+
+    ./configure --prefix=/usr --docdir=/usr/share/doc/bison-3.8.2
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Grep-3.12
+
+```bash
+(
+    set -e
+    unpack_final_source grep-3.12.tar.xz grep-3.12
+
+    sed -i "s/echo/#echo/" src/egrep.sh
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Bash-5.3
+
+After installing Bash, the separate command reloads the new shell. Both build helpers carry over to it.
+
+```bash
+(
+    set -e
+    unpack_final_source bash-5.3.tar.gz bash-5.3
+
+    ./configure --prefix=/usr             \
+                --without-bash-malloc     \
+                --with-installed-readline \
+                --docdir=/usr/share/doc/bash-5.3
+
+    make
+
+    chown -R tester .
+
+    run_final_test env LC_ALL=C.UTF-8 su -s /usr/bin/expect tester << "EOF"
+set timeout -1
+spawn make tests
+expect eof
+lassign [wait] _ _ _ value
+exit $value
+EOF
+
+    make install
+)
+```
+
+```bash
+exec /usr/bin/bash --login
+```
+
+### Libtool-2.6.2
+
+```bash
+(
+    set -e
+    unpack_final_source libtool-2.6.2.tar.xz libtool-2.6.2
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    rm -fv /usr/lib/libltdl.a
+)
+```
+
+### GDBM-1.26
+
+```bash
+(
+    set -e
+    unpack_final_source gdbm-1.26.tar.gz gdbm-1.26
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --enable-libgdbm-compat
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Gperf-3.3
+
+```bash
+(
+    set -e
+    unpack_final_source gperf-3.3.tar.gz gperf-3.3
+
+    ./configure --prefix=/usr --docdir=/usr/share/doc/gperf-3.3
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Expat-2.8.3
+
+```bash
+(
+    set -e
+    unpack_final_source expat-2.8.3.tar.xz expat-2.8.3
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/expat-2.8.3
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Inetutils-2.8
+
+```bash
+(
+    set -e
+    unpack_final_source inetutils-2.8.tar.gz inetutils-2.8
+
+    sed -i 's/def HAVE_TERMCAP_TGETENT/ 1/' telnet/telnet.c
+
+    ./configure --prefix=/usr        \
+                --bindir=/usr/bin    \
+                --localstatedir=/var \
+                --disable-logger     \
+                --disable-whois      \
+                --disable-rcp        \
+                --disable-rexec      \
+                --disable-rlogin     \
+                --disable-rsh        \
+                --disable-servers
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    mv -v /usr/{,s}bin/ifconfig
+)
+```
+
+### Less-704
+
+```bash
+(
+    set -e
+    unpack_final_source less-704.tar.gz less-704
+
+    ./configure --prefix=/usr --sysconfdir=/etc
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Perl-5.44.0
+
+```bash
+(
+    set -e
+    unpack_final_source perl-5.44.0.tar.xz perl-5.44.0
+
+    export BUILD_ZLIB=False
+    export BUILD_BZIP2=0
+
+    sh Configure -des                                          \
+                 -D prefix=/usr                                \
+                 -D vendorprefix=/usr                          \
+                 -D privlib=/usr/lib/perl5/5.44/core_perl      \
+                 -D archlib=/usr/lib/perl5/5.44/core_perl      \
+                 -D sitelib=/usr/lib/perl5/5.44/site_perl      \
+                 -D sitearch=/usr/lib/perl5/5.44/site_perl     \
+                 -D vendorlib=/usr/lib/perl5/5.44/vendor_perl  \
+                 -D vendorarch=/usr/lib/perl5/5.44/vendor_perl \
+                 -D man1dir=/usr/share/man/man1                \
+                 -D man3dir=/usr/share/man/man3                \
+                 -D pager="/usr/bin/less -isR"                 \
+                 -D useshrplib                                 \
+                 -D usethreads
+
+    make
+
+    run_final_test env TEST_JOBS=$(nproc) make test_harness
+
+    make install
+    unset BUILD_ZLIB BUILD_BZIP2
+)
+```
+
+### Autoconf-2.73
+
+```bash
+(
+    set -e
+    unpack_final_source autoconf-2.73.tar.xz autoconf-2.73
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Automake-1.18.1
+
+```bash
+(
+    set -e
+    unpack_final_source automake-1.18.1.tar.xz automake-1.18.1
+
+    ./configure --prefix=/usr --docdir=/usr/share/doc/automake-1.18.1
+
+    make
+
+    run_final_test make -j$(($(nproc)>4?$(nproc):4)) check
+
+    make install
+)
+```
+
+### OpenSSL-4.0.1
+
+```bash
+(
+    set -e
+    unpack_final_source openssl-4.0.1.tar.gz openssl-4.0.1
+
+    ./config --prefix=/usr         \
+             --openssldir=/etc/ssl \
+             --libdir=lib          \
+             shared                \
+             zlib-dynamic
+
+    make
+
+    run_final_test make test
+
+    make INSTALL_LIBS= MANSUFFIX=ssl install
+
+    mv -v /usr/share/doc/openssl /usr/share/doc/openssl-4.0.1
+)
+```
+
+### Libelf from Elfutils-0.195
+
+```bash
+(
+    set -e
+    unpack_final_source elfutils-0.195.tar.bz2 elfutils-0.195
+
+    ./configure --prefix=/usr        \
+                --disable-debuginfod \
+                --enable-libdebuginfod=dummy
+
+    make -C lib
+    make -C libelf
+
+    run_final_test make -k check
+
+    make -C libelf install
+    install -vm644 config/libelf.pc /usr/lib/pkgconfig
+    rm /usr/lib/libelf.a
+)
+```
+
+### Libffi-3.8.0
+
+```bash
+(
+    set -e
+    unpack_final_source libffi-3.8.0.tar.gz libffi-3.8.0
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --with-gcc-arch=native
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Sqlite-3530400
+
+```bash
+(
+    set -e
+    unpack_final_source sqlite-autoconf-3530400.tar.gz sqlite-autoconf-3530400
+
+    ./configure --prefix=/usr     \
+                --disable-static  \
+                --enable-fts{4,5} \
+                CPPFLAGS="-D SQLITE_ENABLE_COLUMN_METADATA=1 \
+                          -D SQLITE_ENABLE_UNLOCK_NOTIFY=1   \
+                          -D SQLITE_ENABLE_DBSTAT_VTAB=1     \
+                          -D SQLITE_SECURE_DELETE=1"
+
+    make LDFLAGS.rpath=""
+
+    make install
+)
+```
+
+### mpdecimal-4.0.1
+
+```bash
+(
+    set -e
+    unpack_final_source mpdecimal-4.0.1.tar.gz mpdecimal-4.0.1
+
+    ./configure --prefix=/usr    \
+                --disable-static \
+                --docdir=/usr/share/doc/mpdecimal-4.0.1
+
+    make
+
+    run_final_test make check_local
+
+    make install
+)
+```
+
+### Python-3.14.7
+
+```bash
+(
+    set -e
+    unpack_final_source Python-3.14.7.tar.xz Python-3.14.7
+
+    patch -Np1 -i /sources/Python-3.14.7-openssl_4-1.patch
+
+    ./configure --prefix=/usr          \
+                --enable-shared        \
+                --with-system-expat    \
+                --enable-optimizations \
+                --without-static-libpython
+
+    make
+
+    run_final_test make test TESTOPTS="--timeout 120"
+
+    make install
+
+    cat > /etc/pip.conf << EOF
+[global]
+root-user-action = ignore
+disable-pip-version-check = true
+EOF
+)
+```
+
+### Flit-Core-4.0.2
+
+```bash
+(
+    set -e
+    unpack_final_source flit_core-4.0.2.tar.gz flit_core-4.0.2
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist flit_core
+)
+```
+
+### Packaging-26.3
+
+```bash
+(
+    set -e
+    unpack_final_source packaging-26.3.tar.gz packaging-26.3
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist packaging
+)
+```
+
+### Wheel-0.48.0
+
+```bash
+(
+    set -e
+    unpack_final_source wheel-0.48.0.tar.gz wheel-0.48.0
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist wheel
+)
+```
+
+### Setuptools-84.0.0
+
+```bash
+(
+    set -e
+    unpack_final_source setuptools-84.0.0.tar.gz setuptools-84.0.0
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist setuptools
+)
+```
+
+### Meson-1.12.0
+
+```bash
+(
+    set -e
+    unpack_final_source meson-1.12.0.tar.gz meson-1.12.0
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist meson
+    install -vDm644 data/shell-completions/bash/meson /usr/share/bash-completion/completions/meson
+    install -vDm644 data/shell-completions/zsh/_meson /usr/share/zsh/site-functions/_meson
+)
+```
+
+### Kmod-34.2
+
+```bash
+(
+    set -e
+    unpack_final_source kmod-34.2.tar.xz kmod-34.2
+
+    mkdir -p build
+    cd       build
+
+    meson setup --prefix=/usr ..    \
+                --buildtype=release \
+                -D manpages=false
+
+    ninja
+
+    ninja install
+)
+```
+
+### Coreutils-9.11
+
+```bash
+(
+    set -e
+    unpack_final_source coreutils-9.11.tar.xz coreutils-9.11
+
+    patch -Np1 -i /sources/coreutils-9.11-i18n-1.patch
+
+    autoreconf -fv
+    automake -af
+    FORCE_UNSAFE_CONFIGURE=1 ./configure \
+                --prefix=/usr
+
+    make
+
+    run_final_test make NON_ROOT_USERNAME=tester check-root
+
+    groupadd -g 102 dummy -U tester
+    trap 'groupdel dummy' EXIT
+
+    chown -R tester .
+
+    run_final_test su tester -c "PATH=$PATH make -k RUN_EXPENSIVE_TESTS=yes check" \
+       < /dev/null
+
+    groupdel dummy
+    trap - EXIT
+
+    make install
+
+    mv -v /usr/bin/chroot /usr/sbin
+    mv -v /usr/share/man/man1/chroot.1 /usr/share/man/man8/chroot.8
+    sed -i 's/"1"/"8"/' /usr/share/man/man8/chroot.8
+)
+```
+
+### Diffutils-3.12
+
+```bash
+(
+    set -e
+    unpack_final_source diffutils-3.12.tar.xz diffutils-3.12
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Findutils-4.11.0
+
+```bash
+(
+    set -e
+    unpack_final_source findutils-4.11.0.tar.xz findutils-4.11.0
+
+    ./configure --prefix=/usr --localstatedir=/var/lib/locate
+
+    make
+
+    chown -R tester .
+    run_final_test su tester -c "PATH=$PATH make check -k"
+
+    make install
+)
+```
+
+### Groff-1.24.1
+
+```bash
+(
+    set -e
+    unpack_final_source groff-1.24.1.tar.gz groff-1.24.1
+
+    PAGE=A4 ./configure --prefix=/usr
+
+    make -j1
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### GRUB-2.14
+
+Build the x86-64 UEFI target used by the Rastakware VM.
+
+```bash
+(
+    set -e
+    unpack_final_source grub-2.14.tar.xz grub-2.14
+
+    unset {C,CPP,CXX,LD}FLAGS
+
+    sed 's/--image-base/--nonexist-linker-option/' -i configure
+
+    ./configure --prefix=/usr       \
+                --sysconfdir=/etc   \
+                --target=x86_64     \
+                --with-platform=efi \
+                --disable-efiemu    \
+                --disable-werror
+
+    make
+
+    make install
+)
+```
+
+### Gzip-1.14
+
+```bash
+(
+    set -e
+    unpack_final_source gzip-1.14.tar.xz gzip-1.14
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### IPRoute2-7.1.0
+
+```bash
+(
+    set -e
+    unpack_final_source iproute2-7.1.0.tar.xz iproute2-7.1.0
+
+    sed -i /ARPD/d Makefile
+    rm -fv man/man8/arpd.8
+
+    make NETNS_RUN_DIR=/run/netns
+
+    make SBINDIR=/usr/sbin install
+)
+```
+
+### Kbd-2.10.0
+
+```bash
+(
+    set -e
+    unpack_final_source kbd-2.10.0.tar.xz kbd-2.10.0
+
+    patch -Np1 -i /sources/kbd-2.10.0-backspace-1.patch
+
+    sed -i '/RESIZECONS_PROGS=/s/yes/no/' configure
+    sed -i 's/resizecons.8 //' docs/man/man8/Makefile.in
+
+    ./configure --prefix=/usr --disable-vlock
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Libpipeline-1.5.8
+
+```bash
+(
+    set -e
+    unpack_final_source libpipeline-1.5.8.tar.gz libpipeline-1.5.8
+
+    ./configure --prefix=/usr
+
+    make
+
+    make install
+)
+```
+
+### Make-4.4.1
+
+```bash
+(
+    set -e
+    unpack_final_source make-4.4.1.tar.gz make-4.4.1
+
+    ./configure --prefix=/usr
+
+    make
+
+    chown -R tester .
+    run_final_test su tester -c "PATH=$PATH make check"
+
+    make install
+)
+```
+
+### Patch-2.8
+
+```bash
+(
+    set -e
+    unpack_final_source patch-2.8.tar.xz patch-2.8
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Tar-1.35
+
+```bash
+(
+    set -e
+    unpack_final_source tar-1.35.tar.xz tar-1.35
+
+    patch -Np1 -i /sources/tar-1.35-acl_fix-1.patch
+
+    FORCE_UNSAFE_CONFIGURE=1  \
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+    make -C doc install-html docdir=/usr/share/doc/tar-1.35
+)
+```
+
+### Texinfo-7.3
+
+```bash
+(
+    set -e
+    unpack_final_source texinfo-7.3.tar.xz texinfo-7.3
+
+    ./configure --prefix=/usr
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    for info in /usr/share/info/*.info; do
+        install-info "$info" /usr/share/info/dir 2>/dev/null
+    done
+)
+```
+
+### Vim-9.2.1025
+
+```bash
+(
+    set -e
+    unpack_final_source vim-9.2.1025.tar.gz vim-9.2.1025
+
+    echo '#define SYS_VIMRC_FILE "/etc/vimrc"' >> src/feature.h
+
+    ./configure --prefix=/usr
+
+    make
+
+    chown -R tester .
+    sed '/test_plugin_glvs/d' -i src/testdir/Make_all.mak
+
+    run_final_test bash -c 'su tester -c "TERM=xterm-256color LANG=en_US.UTF-8 make -j1 test" > vim-test.log 2>&1 || { tail -n 40 vim-test.log; exit 1; }'
+
+    make install
+
+    ln -sv vim /usr/bin/vi
+    for L in  /usr/share/man/{,*/}man1/vim.1; do
+        ln -sv vim.1 $(dirname $L)/vi.1
+    done
+
+    ln -sv ../vim/vim92/doc /usr/share/doc/vim-9.2.1025
+
+    cat > /etc/vimrc << "EOF"
+" Begin /etc/vimrc
+
+" Ensure defaults are set before customizing settings, not after
+source $VIMRUNTIME/defaults.vim
+let skip_defaults_vim=1
+
+set nocompatible
+set backspace=2
+set mouse=
+syntax on
+if (&term == "xterm") || (&term == "putty")
+  set background=dark
+endif
+
+" End /etc/vimrc
+EOF
+)
+```
+
+### MarkupSafe-3.0.3
+
+```bash
+(
+    set -e
+    unpack_final_source markupsafe-3.0.3.tar.gz markupsafe-3.0.3
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist Markupsafe
+)
+```
+
+### Jinja2-3.1.6
+
+```bash
+(
+    set -e
+    unpack_final_source jinja2-3.1.6.tar.gz jinja2-3.1.6
+
+    pip3 wheel -w dist --no-cache-dir --no-build-isolation --no-deps $PWD
+
+    pip3 install --no-index --find-links dist Jinja2
+)
+```
+
+### Systemd-261.2
+
+The tests use a private mount namespace so their mounts stay out of the build chroot.
+
+```bash
+(
+    set -e
+    unpack_final_source systemd-261.2.tar.gz systemd-261.2
+
+    sed -e 's/GROUP="render"/GROUP="video"/' \
+        -e 's/GROUP="sgx", //'               \
+        -i rules.d/50-udev-default.rules.in
+
+    mkdir -p build
+    cd       build
+
+    meson setup ..                \
+          --prefix=/usr           \
+          --buildtype=release     \
+          -D default-dnssec=no    \
+          -D firstboot=false      \
+          -D install-tests=false  \
+          -D ldconfig=false       \
+          -D sysusers=false       \
+          -D rpmmacrosdir=no      \
+          -D homed=disabled       \
+          -D man=disabled         \
+          -D mode=release         \
+          -D pamconfdir=no        \
+          -D dev-kvm-mode=0660    \
+          -D nobody-group=nogroup \
+          -D sysupdate=disabled   \
+          -D ukify=disabled       \
+          -D docdir=/usr/share/doc/systemd-261.2
+
+    ninja
+
+    echo 'NAME="Rastakware GNU/Linux"' > /etc/os-release
+    run_final_test unshare --mount --propagation private ninja test
+
+    ninja install
+
+    tar -xf /sources/systemd-man-pages-261.2.tar.xz \
+        --no-same-owner --strip-components=1     \
+        -C /usr/share/man
+
+    systemd-machine-id-setup
+
+    systemctl preset-all
+)
+```
+
+### D-Bus-1.16.2
+
+```bash
+(
+    set -e
+    unpack_final_source dbus-1.16.2.tar.xz dbus-1.16.2
+
+    mkdir build
+    cd    build
+
+    meson setup --prefix=/usr --buildtype=release --wrap-mode=nofallback ..
+
+    ninja
+
+    run_final_test ninja test
+
+    ninja install
+
+    ln -sfv /etc/machine-id /var/lib/dbus
+)
+```
+
+### Man-DB-2.13.1
+
+```bash
+(
+    set -e
+    unpack_final_source man-db-2.13.1.tar.xz man-db-2.13.1
+
+    ./configure --prefix=/usr                         \
+                --docdir=/usr/share/doc/man-db-2.13.1 \
+                --sysconfdir=/etc                     \
+                --disable-setuid                      \
+                --enable-cache-owner=bin              \
+                --with-browser=/usr/bin/lynx          \
+                --with-vgrind=/usr/bin/vgrind         \
+                --with-grap=/usr/bin/grap
+
+    make
+
+    run_final_test make check
+
+    make install
+)
+```
+
+### Procps-ng-4.0.7
+
+```bash
+(
+    set -e
+    unpack_final_source procps-ng-4.0.7.tar.xz procps-ng-4.0.7
+
+    ./configure --prefix=/usr                           \
+                --docdir=/usr/share/doc/procps-ng-4.0.7 \
+                --disable-static                        \
+                --disable-kill                          \
+                --enable-watch8bit                      \
+                --with-systemd
+
+    make
+
+    chown -R tester .
+    run_final_test su tester -c "PATH=$PATH make check"
+
+    make install
+)
+```
+
+### Util-linux-2.42.2
+
+Run the Util-linux tests separately in a disposable VM with the kernel's SCSI debug feature. This block builds and installs the package.
+
+```bash
+(
+    set -e
+    unpack_final_source util-linux-2.42.2.tar.xz util-linux-2.42.2
+
+    ./configure --bindir=/usr/bin     \
+                --libdir=/usr/lib     \
+                --runstatedir=/run    \
+                --sbindir=/usr/sbin   \
+                --disable-chfn-chsh   \
+                --disable-login       \
+                --disable-nologin     \
+                --disable-su          \
+                --disable-setpriv     \
+                --disable-runuser     \
+                --disable-pylibmount  \
+                --disable-liblastlog2 \
+                --disable-static      \
+                --without-python      \
+                ADJTIME_PATH=/var/lib/hwclock/adjtime \
+                --docdir=/usr/share/doc/util-linux-2.42.2
+
+    make
+
+    make install
+)
+```
+
+### E2fsprogs-1.47.4
+
+```bash
+(
+    set -e
+    unpack_final_source e2fsprogs-1.47.4.tar.gz e2fsprogs-1.47.4
+
+    mkdir -v build
+    cd       build
+
+    ../configure --prefix=/usr       \
+                 --sysconfdir=/etc   \
+                 --enable-elf-shlibs \
+                 --disable-libblkid  \
+                 --disable-libuuid   \
+                 --disable-uuidd     \
+                 --disable-fsck
+
+    make
+
+    run_final_test make check
+
+    make install
+
+    rm -fv /usr/lib/{libcom_err,libe2p,libext2fs,libss}.a
+
+    gunzip -v /usr/share/info/libext2fs.info.gz
+    install-info --dir-file=/usr/share/info/dir /usr/share/info/libext2fs.info
+
+    sed 's/metadata_csum_seed,//' -i /etc/mke2fs.conf
+)
+```
+
+### Check and clean the final base
+
+```bash
+(
+    set -e
+    test "$EUID" -eq 0
+    test -r /sources/md5sums
+    test -x /usr/lib/systemd/systemd
+    test -x /usr/bin/g++
+    gcc -dumpmachine
+    g++ -dumpmachine
+    getconf GNU_LIBC_VERSION
+    /usr/lib/systemd/systemd --version
+
+    probe=$(mktemp -d /tmp/rastakware-final.XXXXXXXX)
+    printf 'int main(void) { return 0; }\n' > "$probe/main.c"
+    gcc "$probe/main.c" -o "$probe/check-c"
+    g++ -x c++ "$probe/main.c" -o "$probe/check-cxx"
+    "$probe/check-c"
+    "$probe/check-cxx"
+
+    rm -rf /tmp/{*,.*}
+    find /usr/lib /usr/libexec -name '*.la' -delete
+    find /usr -depth -name 'x86_64-rastakware-linux-gnu*' -exec rm -rf -- {} +
+    userdel -r tester
+    printf 'Final Rastakware base system ready.\n'
+)
+```
+
 
 The resulting userspace is ready for [system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html),
-the kernel build, and the first VM boot.
+the kernel build, and the first VM boot. These build commands are adapted
+from [Linux From Scratch 13.1 systemd, chapter 8](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/chapter08.html).
+See [LFS command license](#lfs-command-license).
 
 ### Final filesystem layout
 
@@ -940,6 +2924,28 @@ with a working base system from chapter 8.
 | --- | --- | --- |
 | Filesystem Hierarchy Standard 3.0 (November 20, 2026) | [Standalone HTML](documentation/fhs-3.0.html) | [freedesktop.org](https://specifications.freedesktop.org/fhs/latest-single/) |
 | Linux From Scratch 13.1 (systemd, September 1, 2026) | [Official PDF](documentation/LFS-SYSD-BOOK-13.1.pdf) | [Linux From Scratch](https://www.linuxfromscratch.org/lfs/view/stable-systemd/) |
+
+### LFS command license
+
+Copyright © 1999-2026 Gerard Beekmans
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Packages and patches
 
