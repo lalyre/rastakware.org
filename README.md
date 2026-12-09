@@ -436,6 +436,8 @@ including the required shell and tool aliases.
    filesystems, and opens a shell in the target. Existing mounts are reused
    if you run the block again. This follows [LFS §§7.2–7.4](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html).
 
+   <a name="enter-the-chroot"></a>
+
    ```bash
    (
        set -e
@@ -754,12 +756,14 @@ including the required shell and tool aliases.
    )
    ```
 
-   Use the **Enter the chroot** block above again before starting chapter 8.
+   After the backup finishes, copy and run the [Enter the chroot](#enter-the-chroot)
+   block again before starting chapter 8.
 
 ## Building the final base system
 
-Start from the completed chapter 7 system. Re-enter the chroot with its
-virtual filesystems mounted if you exited to take the backup. The
+Start from the completed chapter 7 system. If you exited to take the backup,
+run the [Enter the chroot](#enter-the-chroot) block to remount the virtual
+filesystems and reopen the chroot. The
 package recipes in this stage run as root **inside the target chroot**.
 The verified inputs are available at `/sources`.
 
