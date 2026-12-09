@@ -66,6 +66,8 @@ Fetch the seven archives and two patches used by `toolchain.sh`. The
 downloader reads their URLs from `toolchain.csv` and `patches.csv`, reuses
 valid files already on disk, and verifies them against the published
 [LFS 13.1 checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
+The archives include `linux-7.1.8.tar.xz`. The bootstrap installs its API
+headers for glibc. The same archive is used later to [build the QEMU kernel](#build-the-qemu-kernel).
 
 ```bash
 python3 "$HOME/rastakware.org/fetch-sources.py" bootstrap "$HOME/rastakware-sources"
@@ -2772,6 +2774,73 @@ the kernel build, and the first VM boot. These build commands are adapted
 from [Linux From Scratch 13.1 systemd, chapter 8](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/chapter08.html).
 See [LFS command license](#lfs-command-license).
 
+### Build the QEMU kernel
+
+Run this in the original Rastakware chroot after **Check and clean the final
+base** and before copying the system to the virtual disk. The archive is
+already under `/sources`. This step builds Linux 7.1.8 for the x86-64 QEMU
+guest with UEFI, VirtIO and an ext4 root filesystem. The copy to the disk image
+will include the installed kernel and modules.
+
+```bash
+(
+    set -e
+    test "$EUID" -eq 0
+    test -x /usr/lib/systemd/systemd
+    test -r /sources/md5sums
+
+    work=$(mktemp -d /sources/.temporary-build.XXXXXXXX)
+    printf 'Building the kernel in %s\n' "$work"
+    tar --no-same-owner -xf /sources/linux-7.1.8.tar.xz -C "$work"
+    cd "$work/linux-7.1.8"
+
+    make ARCH=x86_64 mrproper
+    make ARCH=x86_64 defconfig
+
+    built_in=(
+        MODULES BLOCK PCI PCI_MSI IOMMU_SUPPORT IRQ_REMAP X86_X2APIC
+        EFI EFI_STUB EFI_PARTITION EFIVAR_FS
+        VIRTIO VIRTIO_PCI VIRTIO_BLK VIRTIO_NET EXT4_FS VFAT_FS
+        NET INET IPV6 NETDEVICES NLS NLS_CODEPAGE_437 NLS_ISO8859_1
+        CGROUPS MEMCG CGROUP_SCHED PSI DEVTMPFS DEVTMPFS_MOUNT DMIID
+        INOTIFY_USER TMPFS TMPFS_POSIX_ACL RELOCATABLE RANDOMIZE_BASE
+        STACKPROTECTOR STACKPROTECTOR_STRONG
+        TTY VT VT_CONSOLE SERIAL_8250 SERIAL_8250_CONSOLE
+        SYSFB_SIMPLEFB DRM DRM_SIMPLEDRM DRM_FBDEV_EMULATION FRAMEBUFFER_CONSOLE
+    )
+    for symbol in "${built_in[@]}"; do
+        scripts/config --enable "$symbol"
+    done
+    for symbol in WERROR IKHEADERS PSI_DEFAULT_DISABLED RT_GROUP_SCHED \
+                  UEVENT_HELPER FW_LOADER_USER_HELPER LEGACY_TIOCSTI DEBUG_INFO_BTF \
+                  LOCALVERSION_AUTO; do
+        scripts/config --disable "$symbol"
+    done
+    scripts/config --set-str LOCALVERSION '-rastakware'
+    make ARCH=x86_64 olddefconfig
+    export LOCALVERSION=
+
+    for symbol in "${built_in[@]}"; do
+        if ! grep -qx "CONFIG_${symbol}=y" .config; then
+            printf 'Kernel configuration did not enable %s.\n' "$symbol" >&2
+            exit 1
+        fi
+    done
+
+    make ARCH=x86_64 include/config/kernel.release
+    release=$(cat include/config/kernel.release)
+    test "$release" = 7.1.8-rastakware
+    make ARCH=x86_64 bzImage modules
+    make ARCH=x86_64 modules_install
+    install -D -m 0644 arch/x86/boot/bzImage "/boot/vmlinuz-$release"
+    install -m 0644 System.map "/boot/System.map-$release"
+    install -m 0644 .config "/boot/config-$release"
+    printf 'Rastakware kernel installed: /boot/vmlinuz-%s\n' "$release"
+)
+```
+
+[Linux 7.1.8 build reference](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/kernel.html)
+
 ### Final filesystem layout
 
 Rastakware keeps systemd and the LFS merged `/usr` layout in the final image.
@@ -2828,16 +2897,13 @@ with a working base system from chapter 8.
    Record the root and ESP filesystem UUIDs with `blkid` and configure
    `/etc/fstab` inside the guest. Create a local test account for the first
    boot. [LFS system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html) and [fstab](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/fstab.html)
-3. **Install the kernel and bootloader.** Build and install the kernel
-   and its modules in the guest. For this VM, build in the VirtIO PCI,
-   VirtIO block, and ext4 drivers so the kernel can mount the root
-   filesystem without an initramfs. Enable the VirtIO network driver
-   and keep the kernel `.config` with the build records. Build GRUB
-   for 64-bit UEFI and install it to the mounted ESP. Create
-   `/boot/grub/grub.cfg` with the installed kernel path and
+3. **Install the bootloader.** The copy from the build root includes the
+   [QEMU kernel](#build-the-qemu-kernel) and its modules. Install the 64-bit
+   UEFI GRUB built in chapter 8 to the mounted ESP. Create
+   `/boot/grub/grub.cfg` with the kernel path `/boot/vmlinuz-7.1.8-rastakware` and
    `root=PARTUUID=<root-partition-id>`. Use the root partition's
    `PARTUUID` from `blkid` for that kernel argument.
-   [LFS kernel build](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/kernel.html) · [GRUB UEFI build](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter08/grub.html) · [GRUB configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/grub.html)
+   [GRUB configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/grub.html)
 
    Run these commands inside the guest chroot with its ESP mounted.
    The removable install puts GRUB at the firmware's standard fallback
