@@ -113,10 +113,7 @@ including the required shell and tool aliases.
 
 2. **Cross-compile the temporary tools.** In a dedicated Bash session on
    the host, as the same unprivileged user who built the toolchain, set
-   the following environment. Follow [LFS chapter 6](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/introduction.html)
-   in order, from M4 through the second passes of Binutils and GCC.
-   Extract each package in `$LFS/sources` and use the configure, patch,
-   and install commands for that package. See the [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
+   the following environment.
 
    ```bash
    set +h
@@ -130,7 +127,22 @@ including the required shell and tool aliases.
    cd "$LFS/sources"
    ```
 
-3. **Enter the chroot.** After chapter 6 completes, use host root
+   This block only sets shell variables and selects the source directory.
+   Start with [M4 in LFS §6.2](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/m4.html).
+   In the same shell, extract M4 and enter its source directory.
+
+   ```bash
+   tar -xf m4-1.4.21.tar.xz
+   cd m4-1.4.21
+   ```
+
+   Run the M4 installation commands from the book in this directory. Continue
+   in chapter order through the second passes of Binutils and GCC. See the
+   [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
+
+3. **Enter the chroot.** Complete all of chapter 6 first. The temporary
+   Coreutils and Bash builds must have installed `$LFS/usr/bin/env` and
+   `$LFS/bin/bash`. Check both before using host root
    privileges for the [ownership change](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html)
    and [virtual filesystem mounts](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/kernfs.html).
    Set `LFS` to the absolute path of the dedicated sysroot in the root
