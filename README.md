@@ -38,12 +38,28 @@ On Ubuntu, including Ubuntu under WSL, install the build tools with:
 
 ```bash
 sudo apt update
-sudo apt install build-essential bison gawk m4 texinfo perl python3 patch xz-utils curl
+sudo apt install build-essential bison gawk m4 texinfo perl python3 patch xz-utils curl git
 ```
 
 Use a regular user account for the build and a dedicated, writable sysroot on
-a Linux filesystem. Under WSL, put the sources and sysroot in your Linux home
-directory.
+a Linux filesystem.
+
+### Clone the repository
+
+From your Linux home directory, clone the repository. Under WSL, run these
+commands in your Ubuntu terminal.
+
+```bash
+cd "$HOME"
+git clone https://github.com/lalyre/rastakware.org.git
+```
+
+If you already cloned Rastakware to `$HOME/rastakware.org`, continue to the
+next section. The guide uses three sibling directories in your Linux home:
+
+- `$HOME/rastakware.org` for the Git checkout and build scripts.
+- `$HOME/rastakware-sources` for the downloaded archives and patches.
+- `$HOME/rastakware` for the system being built.
 
 ### Download and verify the inputs
 
@@ -73,9 +89,11 @@ Run this in Bash to fetch the seven archives and two patches used by
 
 ### Run the build
 
-Once all nine checksum checks report `OK`, run this from the repository root.
+Once all nine checksum checks report `OK`, enter the Git checkout and run the
+bootstrap.
 
 ```bash
+cd "$HOME/rastakware.org"
 (
     set -o pipefail
     MAKEFLAGS=-j4 ./toolchain.sh "$HOME/rastakware" "$HOME/rastakware-sources" \
