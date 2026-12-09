@@ -128,7 +128,7 @@ including the required shell and tool aliases.
    ```
 
    This block only sets shell variables and selects the source directory.
-   Start with [M4 in LFS §6.2](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/m4.html).
+   Start with [Installing M4 in LFS §6.2.1](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/m4.html#:~:text=Installation%20of%20M4).
    In the same shell, extract M4 and enter its source directory.
 
    ```bash
@@ -136,9 +136,30 @@ including the required shell and tool aliases.
    cd m4-1.4.21
    ```
 
-   Run the M4 installation commands from the book in this directory. Continue
-   in chapter order through the second passes of Binutils and GCC. See the
-   [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
+   From the `m4-1.4.21` directory, build and install M4 as your regular user.
+
+   ```bash
+   (
+       set -e
+       : "${LFS:?Set LFS first}" "${LFS_TGT:?Set LFS_TGT first}"
+       mkdir -p "$LFS/usr/share"
+       cat > "$LFS/usr/share/config.site" <<'EOF'
+   ac_cv_func_posix_spawn_file_actions_addchdir=yes
+   ac_cv_func_posix_spawn_file_actions_addfchdir=yes
+   EOF
+
+       ./configure --prefix=/usr --host="$LFS_TGT" \
+           --build="$(sh build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+       test -x "$LFS/usr/bin/m4"
+   )
+   ```
+
+   Once M4 is installed in `$LFS/usr/bin`, return to `$LFS/sources` and
+   continue with [Ncurses in LFS §6.3](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/ncurses.html).
+   Follow the remaining recipes in order through the second passes of
+   Binutils and GCC. See the [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
 
 3. **Enter the chroot.** Complete all of chapter 6 first. The temporary
    Coreutils and Bash builds must have installed `$LFS/usr/bin/env` and
