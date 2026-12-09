@@ -156,10 +156,280 @@ including the required shell and tool aliases.
    )
    ```
 
-   Once M4 is installed in `$LFS/usr/bin`, return to `$LFS/sources` and
-   continue with [Ncurses in LFS §6.3](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/ncurses.html).
-   Follow the remaining recipes in order through the second passes of
-   Binutils and GCC. See the [general build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/partintro/generalinstructions.html).
+   Once M4 is installed in `$LFS/usr/bin`, paste the helper below into the
+   same Bash session. It extracts each package into a fresh directory under
+   `$LFS/sources` and prints the path so you can inspect the build if it fails.
+   Run the package blocks in order and wait for each one to finish. You can
+   skip packages you already installed successfully. Define the helper again
+   if you open a new Bash session, after setting the environment above.
+
+   ```bash
+   cd "$LFS/sources"
+   unpack_temporary_source() {
+       local archive=$1 work
+       work=$(mktemp -d "${LFS:?Set LFS first}/sources/.temporary-build.XXXXXXXX") || return
+       printf 'Building %s in %s\n' "$archive" "$work"
+       tar -xf "$LFS/sources/$archive" -C "$work" || return
+       cd "$work/${archive%.tar.*}"
+   }
+   ```
+
+   **Ncurses 6.6**
+
+   Build `tic` for the WSL host first, then build Ncurses for Rastakware.
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source ncurses-6.6.tar.gz
+
+       mkdir build
+       (
+           cd build
+           ../configure --prefix="$LFS/tools" AWK=gawk
+           make -C include
+           make -C progs tic
+           install progs/tic "$LFS/tools/bin/"
+       )
+
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(./config.guess)" \
+           --mandir=/usr/share/man --with-manpage-format=normal --with-shared \
+           --without-normal --with-cxx-shared --without-debug --without-ada \
+           --disable-stripping AWK=gawk
+       make
+       make DESTDIR="$LFS" install
+       ln -sfT libncursesw.so "$LFS/usr/lib/libncurses.so"
+       sed -i 's/^#if.*XOPEN.*$/#if 1/' "$LFS/usr/include/curses.h"
+   )
+   ```
+
+   **Bash 5.3**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source bash-5.3.tar.gz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(sh support/config.guess)" \
+           --without-bash-malloc --docdir=/usr/share/doc/bash-5.3
+       make
+       make DESTDIR="$LFS" install
+       ln -sfT bash "$LFS/bin/sh"
+   )
+   ```
+
+   **Coreutils 9.11**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source coreutils-9.11.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)" \
+           --enable-install-program=hostname
+       make
+       make DESTDIR="$LFS" install
+       mv "$LFS/usr/bin/chroot" "$LFS/usr/sbin/"
+       mkdir -p "$LFS/usr/share/man/man8"
+       mv "$LFS/usr/share/man/man1/chroot.1" "$LFS/usr/share/man/man8/chroot.8"
+       sed -i 's/"1"/"8"/' "$LFS/usr/share/man/man8/chroot.8"
+   )
+   ```
+
+   **Diffutils 3.12**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source diffutils-3.12.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)" \
+           gl_cv_func_strcasecmp_works=yes
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **File 5.48**
+
+   Build a host copy of `file` to generate the magic database for the target.
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source file-5.48.tar.gz
+       mkdir build
+       (
+           cd build
+           ../configure --disable-bzlib --disable-libseccomp --disable-xzlib --disable-zlib
+           make
+       )
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(./config.guess)"
+       make FILE_COMPILE="$PWD/build/src/file"
+       make DESTDIR="$LFS" install
+       rm -f -- "$LFS/usr/lib/libmagic.la"
+   )
+   ```
+
+   **Findutils 4.11.0**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source findutils-4.11.0.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)" \
+           --localstatedir=/var/lib/locate
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Gawk 5.4.1**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source gawk-5.4.1.tar.xz
+       sed -i 's/extras//' Makefile.in
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Grep 3.12**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source grep-3.12.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Gzip 1.14**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source gzip-1.14.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Make 4.4.1**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source make-4.4.1.tar.gz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Patch 2.8**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source patch-2.8.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Sed 4.10**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source sed-4.10.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Tar 1.35**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source tar-1.35.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)"
+       make
+       make DESTDIR="$LFS" install
+   )
+   ```
+
+   **Xz 5.8.3**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source xz-5.8.3.tar.xz
+       ./configure --prefix=/usr --host="$LFS_TGT" --build="$(build-aux/config.guess)" \
+           --disable-static --docdir=/usr/share/doc/xz-5.8.3
+       make
+       make DESTDIR="$LFS" install
+       rm -f -- "$LFS/usr/lib/liblzma.la"
+   )
+   ```
+
+   **Binutils 2.47, pass 2**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source binutils-2.47.tar.xz
+       sed -i '6031s/$add_dir//' ltmain.sh
+       mkdir build
+       cd build
+       ../configure --prefix=/usr --host="$LFS_TGT" --build="$(../config.guess)" \
+           --disable-nls --enable-shared --enable-gprofng=no --disable-werror \
+           --enable-64-bit-bfd --enable-new-dtags --enable-default-hash-style=gnu
+       make
+       make DESTDIR="$LFS" install
+       rm -f -- "$LFS/usr/lib/"lib{bfd,ctf,ctf-nobfd,opcodes,sframe}.{a,la}
+   )
+   ```
+
+   **GCC 16.2.0, pass 2**
+
+   ```bash
+   (
+       set -e
+       unpack_temporary_source gcc-16.2.0.tar.xz
+       for dependency in gmp-6.3.0 mpfr-4.2.2 mpc-1.4.1; do
+           tar -xf "$LFS/sources/$dependency.tar.xz"
+           mv "$dependency" "${dependency%%-*}"
+       done
+       sed -i.orig '/m64=/s/lib64/lib/' gcc/config/i386/t-linux64
+
+       mkdir build
+       cd build
+       unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET
+       ../configure --prefix=/usr --build="$(../config.guess)" \
+           --host="$LFS_TGT" --target="$LFS_TGT" --with-build-sysroot="$LFS" \
+           --enable-default-pie --enable-default-ssp --disable-fixincludes \
+           --disable-nls --disable-multilib --disable-libatomic --disable-libgomp \
+           --disable-libquadmath --disable-libsanitizer --disable-libssp \
+           --disable-libvtv --enable-languages=c,c++ \
+           CXX_FOR_TARGET="$LFS_TGT-gcc -nostdinc++" \
+           LDFLAGS_FOR_TARGET="-L$PWD/$LFS_TGT/libgcc" \
+           target_configargs=gcc_cv_target_thread_file=posix
+       make
+       make DESTDIR="$LFS" install
+       ln -sfT gcc "$LFS/usr/bin/cc"
+       test -x "$LFS/usr/bin/gcc"
+   )
+   ```
+
+   These commands follow [LFS 13.1 systemd, chapter 6](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/introduction.html).
 
 3. **Enter the chroot.** Complete all of chapter 6 first. The temporary
    Coreutils and Bash builds must have installed `$LFS/usr/bin/env` and
