@@ -16,13 +16,13 @@ Rastakware still needs a complete base system and a bootable image.
 The first release goal is a minimal x86-64 systemd image that boots to a
 console in a virtual machine.
 
-| Milestone | Work | Done when |
-| --- | --- | --- |
-| 1. Validate the cross-toolchain | Prepare a Linux build host, verify the sources, and run the [bootstrap](#building-the-cross-toolchain). | A real build completes and the cross-compilers link C and C++ programs against the target libraries. |
-| 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. |
-| 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. |
-| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install the kernel and GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. |
-| 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. |
+| Milestone | Work | Done when | Status |
+| --- | --- | --- | --- |
+| 1. Validate the cross-toolchain | Prepare a Linux build host, verify the sources, and run the [bootstrap](#building-the-cross-toolchain). | A real build completes and the cross-compilers link C and C++ programs against the target libraries. | Done |
+| 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. | Done |
+| 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. | In progress |
+| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install the kernel and GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. | Pending |
+| 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. | Pending |
 
 The desktop environment, installer, and package manager are planned for after
 the first preview.
