@@ -3125,6 +3125,9 @@ with a working base system from chapter 8.
    )
    ```
 
+   At the VM's `rastakware login:` prompt, type `rastakware` as the username
+   and enter the password you chose in **Configure the guest**.
+
    The milestone is complete when the VM boots from its virtual disk,
    systemd reaches the console, login works, DHCP and DNS work, and
    shutdown and reboot succeed. In the guest, check the root mount,
