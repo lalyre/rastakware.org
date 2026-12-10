@@ -3392,35 +3392,92 @@ and a desktop for everyday use.
 ## Package management and system updates
 
 Choose a package format and a tool to install, upgrade, and remove packages.
-The first practical test is to publish two versions of a small package and
-upgrade from one to the other from within Rastakware.
+Candidate tools include APT with dpkg, DNF with RPM, Pacman, and APK. Compare
+how much work each option takes to build Rastakware packages, generate and
+sign repository metadata, and run the package manager on the base system.
+The first practical test is to build two versions of a small package, publish
+them to a test repository, and verify installation, upgrade, and removal
+from within Rastakware.
+
+Study how other platforms package and distribute software. Windows uses
+installers such as MSI and MSIX and provides an application catalog through
+WinGet. On macOS, publishers can distribute applications through the Mac App
+Store or provide `.pkg` installers and `.dmg` disk images directly. Docker
+distributes versioned container images through registries such as Docker Hub.
+Compare how these systems build and publish artifacts, list available versions,
+and deliver updates to users.
 
 TODO
 
 ## Package repository and website
 
-Host the packages and the repository index that the package manager uses to
-find versions and verify their authenticity. The website will be the starting
-point for downloads and documentation. The website and package repository can
-share the same domain.
+Use GitHub Releases as the initial download page. Publish the bootable ISO,
+its SHA-256 checksum, and instructions for making a bootable USB drive and
+installing Rastakware. A project website can be added later.
+
+Publish the Rastakware packages, repository metadata, and the signing public
+key. The package manager uses the repository URL to find versions and check
+the signatures. Static HTTPS hosting is enough to serve these files. A future
+website can share the same domain as the package repository.
 
 TODO
 
 ## System installation on x86-64
 
-Start with a bootable ISO and a manual installation onto an empty disk in
-QEMU. Once the procedure works, automate it and test the installer on an
-available physical machine. The target is x86-64. A cross-compiler could
-produce binaries for another architecture, but that system would still need
-separate boot and hardware testing.
+Build an x86-64 UEFI ISO that can be written to a USB drive. Start with an
+offline ISO that contains the Rastakware base system. In QEMU, boot from
+the ISO, install onto an empty disk, remove the ISO, and reboot from the
+installed disk. Repeat the procedure on a physical x86-64 PC before
+announcing support for physical hardware.
+
+Provide a text installer first, then a graphical installer. Both should
+use English by default, let the user choose a keyboard layout and time zone,
+select and partition the target disk, and set a password for the root account.
+
+Study a network installer as a later option. The smaller ISO must include
+its own Linux kernel, Ethernet drivers and any required firmware, and an
+installation environment that can configure the network with DHCP. The
+installer can then download a versioned system archive or packages over
+HTTPS and verify the downloads before installing them. Wi-Fi can be added
+with the relevant drivers, firmware, and a way to enter network credentials.
+[Debian network installation](https://www.debian.org/distrib/netinst.en.html)
+
+A cross-compiler could produce binaries for another architecture, which
+would require its own boot and hardware tests.
 
 TODO
 
 ## Desktop environment
 
+Choose a desktop environment and its display system. Xorg implements X11,
+and a Wayland session uses a compositor to display and manage windows.
+Xwayland lets X11 applications run in a Wayland session.
+[Wayland and Xwayland documentation](https://wayland.freedesktop.org/docs/book/Xwayland.html)
+
+Test each candidate on the Rastakware base system in QEMU.
+
+- **Xfce with Xorg (X11)** offers a lightweight, conventional desktop.
+  [Xfce documentation](https://www.xfce.org/about/tour420)
+- **KDE Plasma with Wayland** offers a full desktop with customizable
+  panels, settings, and applications.
+  [KDE Plasma](https://kde.org/plasma-desktop/)
+- **GNOME with Wayland** offers a full desktop organized around its
+  application overview and workspaces. GNOME Shell uses Mutter to display
+  and manage windows. [Mutter documentation](https://gnome.pages.gitlab.gnome.org/mutter/)
+- **LXQt** offers a lightweight Qt desktop with X11 and Wayland session
+  options. [LXQt documentation](https://lxqt-project.org/about/)
+
+BLFS 13.1 documents how to build all four desktop environments.
+[BLFS 13.1 release notes](https://linuxfromscratch.org/blfs/news.html)
+
 Start with existing components, ideally a complete desktop environment.
 Give Rastakware its own identity through the welcome experience, settings,
 shortcuts, and default applications. If a component limits the experience we
 want to build, we can work on that component individually.
+
+Ubuntu Desktop provides an example of this approach. It uses GNOME on
+Wayland with Mutter and gives the desktop its own look and workflow with the
+Ubuntu Dock, the Yaru theme, and its application defaults.
+[GNOME on Ubuntu](https://help.ubuntu.com/stable/ubuntu-help/gnome-on-ubuntu.html.en)
 
 TODO
