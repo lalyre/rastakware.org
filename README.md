@@ -47,8 +47,7 @@ a Linux filesystem.
 
 ### Clone the repository
 
-From your Linux home directory, clone the repository. Under WSL, run these
-commands in your Ubuntu terminal.
+Run these commands in the Linux build host's terminal.
 
 ```bash
 cd "$HOME"
@@ -179,7 +178,7 @@ including the required shell and tool aliases.
 
    **Ncurses 6.6**
 
-   Build `tic` for the WSL host first, then build Ncurses for Rastakware.
+   Build `tic` for the Linux host first, then build Ncurses for Rastakware.
 
    ```bash
    (
@@ -435,7 +434,7 @@ including the required shell and tool aliases.
    These commands follow [LFS 13.1 systemd, chapter 6](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter06/introduction.html).
 
 3. **Enter the chroot.** After GCC pass 2 succeeds, paste this whole block
-   into your WSL terminal as the same user who built the temporary tools.
+   into the Linux host terminal as the same user who built the temporary tools.
    It changes ownership from that user to root, mounts the virtual
    filesystems, and opens a shell in the target. Existing mounts are reused
    if you run the block again. This follows [LFS §§7.2–7.4](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html).
@@ -732,8 +731,8 @@ including the required shell and tool aliases.
 
    **Save a backup before chapter 8**
 
-   Type `exit` to leave the chroot. Run this next block at your normal WSL
-   prompt. It saves the system and source archives, leaving the compilation
+   Type `exit` to leave the chroot. Run the next block in the Linux host shell.
+   It saves the system and source archives, leaving the compilation
    work directories out of the backup.
 
    ```bash
@@ -2787,8 +2786,8 @@ See [LFS command license](#lfs-command-license).
 
 Run this in the original Rastakware chroot after **Check and clean the final
 base** and before copying the system to the virtual disk. If you have left
-the chroot, copy the [Enter the chroot](#enter-the-chroot) block into your WSL
-terminal first, then return here when you see the `(rastakware chroot)` prompt.
+the chroot, copy the [Enter the chroot](#enter-the-chroot) block into the Linux
+host terminal first, then return here when you see the `(rastakware chroot)` prompt.
 The archive is already under `/sources`. This step builds Linux 7.1.8 for the
 x86-64 QEMU guest with UEFI, VirtIO and an ext4 root filesystem. The copy to
 the disk image will include the installed kernel and modules.
@@ -2851,7 +2850,7 @@ the disk image will include the installed kernel and modules.
 ```
 
 After `Rastakware kernel installed:` appears, run this at the
-`(rastakware chroot)` prompt to return to the WSL shell.
+`(rastakware chroot)` prompt to return to the Linux host shell.
 
 ```bash
 exit
@@ -2879,77 +2878,251 @@ The initial test target is an x86-64 QEMU VM with 64-bit UEFI firmware
 (OVMF), Secure Boot disabled, and a VirtIO disk and network adapter. Start
 with a working base system from chapter 8.
 
-1. **Prepare the virtual disk.** Create an empty QCOW2 image on the QEMU
-   host. Attach it as a secondary disk to a Linux build VM, identify it
-   with `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS`, and partition that
-   virtual disk with GPT, a FAT32 EFI System Partition (ESP), and an ext4
-   root partition. Mount the root partition at a dedicated staging path
-   and the ESP at `boot/efi` under that path. From the build host, unmount
-   the original chroot's virtual filesystems before copying the completed base
-   system. Preserve numeric ownership, symlinks, and extended attributes
-   on the target partition. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
+1. **Prepare the virtual disk.** Create an empty QCOW2 image on the QEMU host.
+
+   If `qemu-img` is missing on your Ubuntu host, install it after leaving the
+   Rastakware chroot. This command also works on Ubuntu under WSL.
 
    ```bash
-   qemu-img create -f qcow2 rastakware-dev.qcow2 16G
+   sudo apt update && sudo apt install -y qemu-utils
    ```
 
-   From the Linux build host and repository root, set `LFS` to the completed
-   build root and `IMAGE_ROOT` to the absolute path where the guest root
-   partition is mounted. Copy to the fresh image and prepare the final
-   filesystem before entering its chroot.
+   Create the image in your home directory so it stays outside the Rastakware
+   system tree. Run this once for a fresh image.
 
    ```bash
-   sudo bash ./final-system.sh stage \
-       "${LFS:?Set LFS to the completed build root}" \
-       "${IMAGE_ROOT:?Set IMAGE_ROOT to the mounted guest root}"
+   cd "$HOME" && qemu-img create -f qcow2 rastakware-dev.qcow2 16G
+   ```
+
+   If QEMU and the build run on the same Linux host, attach the image to a
+   free NBD device. The example uses `/dev/nbd0`. Use the same device name
+   when partitioning and detaching the image.
+
+   ```bash
+   sudo modprobe nbd &&
+   sudo qemu-nbd --connect=/dev/nbd0 "$HOME/rastakware-dev.qcow2" &&
+   timeout 10s bash -c 'until [[ $(</sys/class/block/nbd0/size) -gt 0 ]]; do sleep 0.1; done' &&
+   lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS /dev/nbd0
+   ```
+
+   In the Ubuntu host terminal, install the tools to partition, format,
+   and copy the system to the image.
+
+   ```bash
+   sudo apt install -y fdisk dosfstools e2fsprogs rsync
+   ```
+
+   Run this once on the fresh image. It checks that `/dev/nbd0` is attached
+   to `~/rastakware-dev.qcow2` and is a blank 16 GiB disk before writing the
+   GPT, formatting a 512 MiB EFI System Partition, and formatting the rest
+   as ext4. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
+
+   ```bash
+   (
+       set -e
+       disk=/dev/nbd0
+       image="$HOME/rastakware-dev.qcow2"
+       signatures=$(sudo wipefs --noheadings --output TYPE "$disk")
+       if ! sudo pgrep -a -x qemu-nbd | cut -d ' ' -f 2- | grep -Fxq "qemu-nbd --connect=$disk $image" ||
+          [[ $(lsblk -bnro SIZE,TYPE "$disk") != '17179869184 disk' ]] ||
+          [[ -n $signatures ]]; then
+           printf 'Expected a blank 16 GiB %s attached to %s.\n' "$disk" "$image" >&2
+           exit 1
+       fi
+
+       sudo sfdisk "$disk" <<'EOF'
+   label: gpt
+   size=512MiB, type=U
+   type=L
+   EOF
+       timeout 10s bash -c 'until [[ -b ${1}p1 && -b ${1}p2 ]]; do sleep 0.1; done' bash "$disk"
+       sudo mkfs.vfat -F 32 -n RASTAKWARE "${disk}p1"
+       sudo mkfs.ext4 -L rastakware-root "${disk}p2"
+       lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS "$disk"
+   )
+   ```
+
+   Mount both partitions, unmount the original chroot's virtual filesystems,
+   and copy the completed system. `IMAGE_ROOT` is used again in the following
+   steps.
+
+   ```bash
+   export IMAGE_ROOT="$HOME/rastakware-image-root"
+   (
+       set -e
+       cd "$HOME/rastakware.org"
+       build_root=$(realpath -e -- "${LFS:-$HOME/rastakware}")
+       test ! "$build_root" -ef /
+       test -f "$build_root/boot/vmlinuz-7.1.8-rastakware"
+       mkdir -p -- "$IMAGE_ROOT"
+       mountpoint -q "$IMAGE_ROOT" || sudo mount /dev/nbd0p2 "$IMAGE_ROOT"
+       test "$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT")" = /dev/nbd0p2
+       sudo mkdir -p -- "$IMAGE_ROOT/boot/efi"
+       mountpoint -q "$IMAGE_ROOT/boot/efi" || sudo mount /dev/nbd0p1 "$IMAGE_ROOT/boot/efi"
+       test "$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT/boot/efi")" = /dev/nbd0p1
+
+       for directory in dev/shm dev/pts sys proc run dev; do
+           if [[ ! -L $build_root/$directory ]] && mountpoint -q "$build_root/$directory"; then
+               sudo umount -- "$build_root/$directory"
+           fi
+       done
+
+       sudo bash ./final-system.sh stage "$build_root" "$IMAGE_ROOT"
+   )
    ```
 
    `stage` uses `rsync` to preserve ownership and metadata. It excludes the
    cross-toolchain, source archives, build work directories, and contents of
-   the virtual filesystems. Run `sudo bash ./final-system.sh prepare "$IMAGE_ROOT"`
-   to reapply the layout to an already copied guest root.
+   the virtual filesystems.
 
-2. **Configure the guest.** Set `LFS` to the mounted image. Use the LFS
-   [mount commands](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/kernfs.html)
-   and [chroot command](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/chroot.html)
-   to enter the image.
-   Set the hostname, locale, console login, and DHCP/DNS configuration.
-   Record the root and ESP filesystem UUIDs with `blkid` and configure
-   `/etc/fstab` inside the guest. Create a local test account for the first
-   boot. [LFS system configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter09/introduction.html) and [fstab](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/fstab.html)
-3. **Install the bootloader.** The copy from the build root includes the
-   [QEMU kernel](#build-the-qemu-kernel) and its modules. Install the 64-bit
-   UEFI GRUB built in chapter 8 to the mounted ESP. Create
-   `/boot/grub/grub.cfg` with the kernel path `/boot/vmlinuz-7.1.8-rastakware` and
-   `root=PARTUUID=<root-partition-id>`. Use the root partition's
-   `PARTUUID` from `blkid` for that kernel argument.
-   [GRUB configuration](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/grub.html)
+   On a separate Linux build VM, attach the QCOW2 as a secondary disk and
+   identify it with `lsblk`. Use that disk's device names for the same GPT,
+   EFI, and ext4 layout, then run `final-system.sh stage` on the build VM with
+   the completed build root and the mounted guest root.
 
-   Run these commands inside the guest chroot with its ESP mounted.
-   The removable install puts GRUB at the firmware's standard fallback
-   path, so the image can boot with a fresh UEFI variable store.
+2. **Configure the guest.** Paste this block into the Ubuntu host terminal
+   to enter the mounted image. It passes the partition identifiers needed
+   by `fstab` and GRUB into the chroot.
 
    ```bash
-   grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable
-   grub-script-check /boot/grub/grub.cfg
+   export IMAGE_ROOT="$HOME/rastakware-image-root"
+   (
+       set -e
+       root_partition=$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT")
+       esp_partition=$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT/boot/efi")
+       test -f "$IMAGE_ROOT/boot/vmlinuz-7.1.8-rastakware"
+       root_uuid=$(sudo blkid -s UUID -o value "$root_partition")
+       esp_uuid=$(sudo blkid -s UUID -o value "$esp_partition")
+       root_partuuid=$(sudo blkid -s PARTUUID -o value "$root_partition")
+
+       mountpoint -q "$IMAGE_ROOT/dev" || sudo mount --bind /dev "$IMAGE_ROOT/dev"
+       mountpoint -q "$IMAGE_ROOT/dev/pts" || sudo mount -t devpts -o gid=5,mode=0620 devpts "$IMAGE_ROOT/dev/pts"
+       mountpoint -q "$IMAGE_ROOT/proc" || sudo mount -t proc proc "$IMAGE_ROOT/proc"
+       mountpoint -q "$IMAGE_ROOT/sys" || sudo mount -t sysfs sysfs "$IMAGE_ROOT/sys"
+       mountpoint -q "$IMAGE_ROOT/run" || sudo mount -t tmpfs tmpfs "$IMAGE_ROOT/run"
+
+       sudo chroot "$IMAGE_ROOT" /usr/bin/env -i \
+           PATH=/usr/bin:/usr/sbin HOME=/root TERM="${TERM:-dumb}" \
+           PS1='(rastakware image) \u:\w\$ ' \
+           ROOT_UUID="$root_uuid" ESP_UUID="$esp_uuid" ROOT_PARTUUID="$root_partuuid" \
+           /bin/bash --login
+   )
    ```
 
-4. **Boot and test.** Leave the chroot and unmount its virtual filesystems.
-   Run `sudo bash ./final-system.sh check "$IMAGE_ROOT"` from the build
-   host while the root partition is still mounted. Then unmount and detach
-   the image from the build VM. On the QEMU host, set
-   `OVMF_CODE` and `OVMF_VARS` to matching firmware code and variable
-   template files supplied by your OVMF package. Use a private copy of
-   the variable template for each new VM. [QEMU invocation reference](https://www.qemu.org/docs/master/system/invocation.html)
+   At the `(rastakware image)` prompt, configure the hostname, locale, console
+   keyboard, disk mounts, and DHCP. Enter `fr` for a French AZERTY keyboard,
+   or press Enter for US QWERTY. The last command asks you to choose the
+   console password for the `rastakware` account.
 
    ```bash
-   (test -e rastakware-vars.fd ||
-       cp "${OVMF_VARS:?Set the OVMF template path}" rastakware-vars.fd) &&
-   qemu-system-x86_64 -machine q35 -m 4096 -smp 2 \
-       -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE:?Set the OVMF code path}" \
-       -drive if=pflash,format=raw,file=rastakware-vars.fd \
-       -drive file=rastakware-dev.qcow2,if=virtio,format=qcow2 \
-       -nic user,model=virtio-net-pci
+   (
+       set -e
+       : "${ROOT_UUID:?Enter the image chroot first}" "${ESP_UUID:?Enter the image chroot first}"
+       printf '%s\n' rastakware > /etc/hostname
+       printf '%s\n' LANG=C.UTF-8 > /etc/locale.conf
+       read -r -p 'Console keymap [us] (fr for French AZERTY): ' keymap
+       printf 'KEYMAP=%s\n' "${keymap:-us}" > /etc/vconsole.conf
+       ln -sfT /usr/share/zoneinfo/UTC /etc/localtime
+       cat > /etc/hosts <<'EOF'
+   127.0.0.1 localhost
+   127.0.1.1 rastakware
+   ::1       localhost
+   EOF
+       cat > /etc/fstab <<EOF
+   UUID=$ROOT_UUID /         ext4 defaults   0 1
+   UUID=$ESP_UUID  /boot/efi vfat umask=0077 0 0
+   EOF
+       mkdir -p /etc/systemd/network
+       cat > /etc/systemd/network/20-wired.network <<'EOF'
+   [Match]
+   Type=ether
+
+   [Network]
+   DHCP=ipv4
+   EOF
+       ln -sfT ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+       systemctl --root=/ enable systemd-networkd.service systemd-resolved.service
+       id rastakware >/dev/null 2>&1 || useradd -m -s /bin/bash rastakware
+       passwd rastakware
+   )
+   ```
+
+3. **Install the bootloader.** Stay at the `(rastakware image)` prompt.
+   GRUB installs to the standard UEFI fallback path on the EFI partition.
+
+   ```bash
+   (
+       set -e
+       : "${ROOT_PARTUUID:?Enter the image chroot first}" "${ROOT_UUID:?Enter the image chroot first}"
+       mountpoint -q /boot/efi
+       grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram
+       cat > /boot/grub/grub.cfg <<EOF
+   set timeout=3
+   menuentry 'Rastakware GNU/Linux' {
+       search --no-floppy --fs-uuid --set=root $ROOT_UUID
+       linux /boot/vmlinuz-7.1.8-rastakware root=PARTUUID=$ROOT_PARTUUID ro
+   }
+   EOF
+       grub-script-check /boot/grub/grub.cfg
+       test -f /boot/efi/EFI/BOOT/BOOTX64.EFI
+   )
+   ```
+
+4. **Boot and test.** After GRUB reports a successful installation, leave
+   the image chroot at the `(rastakware image)` prompt.
+
+   ```bash
+   exit
+   ```
+
+   Back in the Ubuntu host terminal, check the image and unmount its
+   filesystems before detaching `/dev/nbd0`.
+
+   ```bash
+   (
+       set -e
+       cd "$HOME/rastakware.org"
+       : "${IMAGE_ROOT:?Set IMAGE_ROOT to the mounted guest root}"
+       test "$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT")" = /dev/nbd0p2
+       test "$(findmnt -rn -o SOURCE --mountpoint "$IMAGE_ROOT/boot/efi")" = /dev/nbd0p1
+       test -f "$IMAGE_ROOT/boot/efi/EFI/BOOT/BOOTX64.EFI"
+
+       for directory in dev/pts sys proc run dev; do
+           if mountpoint -q "$IMAGE_ROOT/$directory"; then
+               sudo umount -- "$IMAGE_ROOT/$directory"
+           fi
+       done
+       sudo bash ./final-system.sh check "$IMAGE_ROOT"
+       sudo umount -- "$IMAGE_ROOT/boot/efi" "$IMAGE_ROOT"
+       sudo qemu-nbd --disconnect /dev/nbd0
+   )
+   ```
+
+   Install QEMU and the UEFI firmware on the Ubuntu host.
+
+   ```bash
+   sudo apt install -y qemu-system-x86 qemu-system-gui ovmf
+   ```
+
+   Launch QEMU from the Ubuntu desktop or a WSL terminal with WSLg. The VM
+   uses a private copy of the OVMF variable template. [QEMU invocation reference](https://www.qemu.org/docs/master/system/invocation.html)
+
+   ```bash
+   (
+       set -e
+       ovmf_code=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
+       ovmf_template=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
+       vm_vars="$HOME/rastakware-vars.fd"
+       test -r "$ovmf_code"
+       if [[ ! -e $vm_vars ]]; then
+           cp -- "$ovmf_template" "$vm_vars"
+       fi
+       qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display gtk \
+           -drive "if=pflash,format=raw,readonly=on,file=$ovmf_code" \
+           -drive "if=pflash,format=raw,file=$vm_vars" \
+           -drive "file=$HOME/rastakware-dev.qcow2,if=virtio,format=qcow2" \
+           -nic user,model=virtio-net-pci
+   )
    ```
 
    The milestone is complete when the VM boots from its virtual disk,
@@ -2983,7 +3156,7 @@ with a working base system from chapter 8.
 
    ```bash
    image=rastakware-0.1.0-alpha.1-x86_64.qcow2
-   qemu-img convert -c -f qcow2 -O qcow2 rastakware-dev.qcow2 "$image" &&
+   qemu-img convert -c -f qcow2 -O qcow2 "$HOME/rastakware-dev.qcow2" "$image" &&
        qemu-img check -f qcow2 "$image" &&
        sha256sum "$image" > "$image.sha256" &&
        sha256sum --check "$image.sha256"
