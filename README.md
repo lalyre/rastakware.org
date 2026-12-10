@@ -435,8 +435,9 @@ including the required shell and tool aliases.
 
 3. **Enter the chroot.** After GCC pass 2 succeeds, paste this whole block
    into the Linux host terminal as the same user who built the temporary tools.
-   It changes ownership from that user to root, mounts the virtual
-   filesystems, and opens a shell in the target. Existing mounts are reused
+   It makes root the owner of the target root directory and transfers the
+   temporary system files to root. It then mounts the virtual filesystems
+   and opens a shell in the target. Existing mounts are reused
    if you run the block again. This follows [LFS §§7.2–7.4](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter07/changingowner.html).
 
    <a name="enter-the-chroot"></a>
@@ -451,6 +452,7 @@ including the required shell and tool aliases.
            exit 1
        fi
 
+       sudo chown -h root:root -- "$LFS"
        sudo chown -hR --from="$(id -u)" root:root -- "$LFS"/{usr,var,etc,lib64}
        if [[ -d $LFS/tools ]]; then
            sudo chown -hR --from="$(id -u)" root:root -- "$LFS/tools"
