@@ -2850,6 +2850,15 @@ the disk image will include the installed kernel and modules.
 )
 ```
 
+After `Rastakware kernel installed:` appears, run this at the
+`(rastakware chroot)` prompt to return to the WSL shell.
+
+```bash
+exit
+```
+
+Continue with [Prepare the virtual disk](#booting-the-system-in-a-vm).
+
 [Linux 7.1.8 build reference](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/kernel.html)
 
 ### Final filesystem layout
@@ -2875,8 +2884,8 @@ with a working base system from chapter 8.
    with `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS`, and partition that
    virtual disk with GPT, a FAT32 EFI System Partition (ESP), and an ext4
    root partition. Mount the root partition at a dedicated staging path
-   and the ESP at `boot/efi` under that path. Exit the original chroot and
-   unmount its virtual filesystems before copying the completed base
+   and the ESP at `boot/efi` under that path. From the build host, unmount
+   the original chroot's virtual filesystems before copying the completed base
    system. Preserve numeric ownership, symlinks, and extended attributes
    on the target partition. [LFS partitioning guide](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter02/creatingpartition.html)
 
