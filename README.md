@@ -2856,7 +2856,7 @@ After `Rastakware kernel installed:` appears, run this at the
 exit
 ```
 
-Continue with [Prepare the virtual disk](#booting-the-system-in-a-vm).
+Continue with [Prepare the virtual disk](#prepare-the-virtual-disk).
 
 [Linux 7.1.8 build reference](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/chapter10/kernel.html)
 
@@ -2877,6 +2877,8 @@ A successful check reports the accepted §3.9 deviation.
 The initial test target is an x86-64 QEMU VM with 64-bit UEFI firmware
 (OVMF), Secure Boot disabled, and a VirtIO disk and network adapter. Start
 with a working base system from chapter 8.
+
+<a name="prepare-the-virtual-disk"></a>
 
 1. **Prepare the virtual disk.** Create an empty QCOW2 image on the QEMU host.
 
