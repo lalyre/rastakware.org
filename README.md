@@ -3136,13 +3136,64 @@ with a working base system from chapter 8.
    ```bash
    findmnt /
    systemctl --failed
-   ip -brief address
+   /usr/sbin/ip -brief address
    getent ahostsv4 linuxfromscratch.org
    ```
 
-   Make a copy of `final-system.sh` available under `/tmp` in the booted guest
-   and run `bash /tmp/final-system.sh check-running` to check the live mounts
-   and device nodes. Save the check output, boot log, and VM settings.
+   Keep the VM open. In a second terminal on the Ubuntu host, serve just
+   `final-system.sh` on localhost. QEMU's user-mode network lets the guest
+   reach the host at `10.0.2.2`.
+
+   ```bash
+   (
+       set -e
+       share=$(mktemp -d)
+       trap 'rm -f -- "$share/final-system.sh"; rmdir -- "$share"' EXIT
+       cp -- "$HOME/rastakware.org/final-system.sh" "$share/"
+       python3 -m http.server 8765 --bind 127.0.0.1 --directory "$share"
+   )
+   ```
+
+   Switch back to the QEMU console. Fetch the script, then run the checks
+   inside Rastakware. Use the root password when `su` prompts for it.
+
+   ```bash
+   python3 -c 'from urllib.request import urlretrieve; urlretrieve("http://10.0.2.2:8765/final-system.sh", "/tmp/final-system.sh")' && (
+       set -o pipefail
+       su -c 'bash /tmp/final-system.sh check-running' | tee "$HOME/rastakware-check-running.log"
+   )
+   su -c 'journalctl -b --no-pager' > "$HOME/rastakware-boot.log"
+   ```
+
+   When the transfer finishes, stop the server with Ctrl+C in the Ubuntu
+   terminal. Keep the two guest logs and the QEMU settings with the test results.
+
+   If an image prepared before the `/run/lock` fix reports
+   `missing /var/lock or its link to /run/lock`, run `su` inside the guest and
+   enter the root password. The following commands restore ownership of the
+   guest's `/` directory and create `/run/lock` now and at each boot.
+
+   ```bash
+   chown root:root /
+   mkdir -p /etc/tmpfiles.d
+   printf '%s\n' 'd /run/lock 0755 root root -' > /etc/tmpfiles.d/rastakware-lock.conf
+   systemd-tmpfiles --create rastakware-lock.conf
+   bash /tmp/final-system.sh check-running
+   exit
+   ```
+
+   Reboot from the guest. `su` asks for the root password set during the
+   Shadow installation. Log in again as `rastakware` after the restart.
+
+   ```bash
+   su -c 'systemctl reboot'
+   ```
+
+   After confirming that the second boot works, shut down the guest.
+
+   ```bash
+   su -c 'systemctl poweroff'
+   ```
 
 ## Publishing a preview
 

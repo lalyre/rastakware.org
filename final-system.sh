@@ -92,6 +92,8 @@ ensure_link() {
 }
 
 if [[ $mode == prepare ]]; then
+    # Staging preserves the build tree's ownership, including its top directory.
+    chown root:root /
     # LFS already supplies the base hierarchy. Add the final image's local paths.
     for directory in "${required_dirs[@]}"; do
         if [[ $directory == /usr/local/* && ! -e $directory && ! -L $directory ]]; then
@@ -101,6 +103,10 @@ if [[ $mode == prepare ]]; then
     ensure_link /usr/local/man share/man
     ensure_link /var/run ../run
     ensure_link /var/lock ../run/lock
+    if [[ ! -e /etc/tmpfiles.d/rastakware-lock.conf && ! -L /etc/tmpfiles.d/rastakware-lock.conf ]]; then
+        install -d -m 0755 /etc/tmpfiles.d
+        printf '%s\n' 'd /run/lock 0755 root root -' > /etc/tmpfiles.d/rastakware-lock.conf
+    fi
     if [[ -x /usr/bin/cpp ]]; then
         ensure_link /lib/cpp /usr/bin/cpp
     fi
@@ -113,6 +119,8 @@ if [[ $mode == prepare ]]; then
         fi
     done
 fi
+
+[[ $(stat -c '%u:%g' /) == 0:0 ]] || problem 'the image root must be owned by root:root'
 
 for directory in "${required_dirs[@]}" /usr/local/man /var/run; do
     [[ -d $directory ]] || problem "missing directory $directory"
