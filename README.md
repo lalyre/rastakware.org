@@ -27,9 +27,6 @@ console in a virtual machine.
 | 4. Boot the system in a VM | [Build the QEMU kernel](#build-the-qemu-kernel), then [prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. | Done |
 | 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. | Done |
 
-The desktop environment, installer, and package manager are planned for after
-the first preview.
-
 ## Building the cross-toolchain
 
 ### Prepare the host
@@ -3385,3 +3382,45 @@ for upgrading the 16.1.0 source tree. The toolchain list already uses the
 [2.44 stable branch](https://sourceware.org/glibc/sources.html). The LFS
 Glibc patch in the CSV is a snapshot of fixes from that branch.
 
+## After the first preview
+
+The first preview delivers a minimal x86-64 system that boots to a console
+in QEMU. The next phase adds a way to install and update software, a public
+repository for packages, an installation path for physical x86-64 machines,
+and a desktop for everyday use.
+
+## Package management and system updates
+
+Choose a package format and a tool to install, upgrade, and remove packages.
+The first practical test is to publish two versions of a small package and
+upgrade from one to the other from within Rastakware.
+
+TODO
+
+## Package repository and website
+
+Host the packages and the repository index that the package manager uses to
+find versions and verify their authenticity. The website will be the starting
+point for downloads and documentation. The website and package repository can
+share the same domain.
+
+TODO
+
+## System installation on x86-64
+
+Start with a bootable ISO and a manual installation onto an empty disk in
+QEMU. Once the procedure works, automate it and test the installer on an
+available physical machine. The target is x86-64. A cross-compiler could
+produce binaries for another architecture, but that system would still need
+separate boot and hardware testing.
+
+TODO
+
+## Desktop environment
+
+Start with existing components, ideally a complete desktop environment.
+Give Rastakware its own identity through the welcome experience, settings,
+shortcuts, and default applications. If a component limits the experience we
+want to build, we can work on that component individually.
+
+TODO
