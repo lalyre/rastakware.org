@@ -1,7 +1,6 @@
 # Rastakware GNU/Linux 0.1.0-alpha.1
 
-**Draft for the first public preview (`v0.1.0-alpha.1`).** The final
-downloadable image still needs its release checks.
+**First public preview (`v0.1.0-alpha.1`).**
 
 This preview provides a minimal x86-64 GNU/Linux system that boots to a text
 console in QEMU using UEFI. It includes Linux `7.1.8-rastakware`, glibc `2.44`,
@@ -12,8 +11,13 @@ Scratch 13.1 (systemd).
 
 - `rastakware-0.1.0-alpha.1-x86_64.qcow2` is the bootable virtual disk.
 - `rastakware-0.1.0-alpha.1-x86_64.qcow2.sha256` verifies the download.
-- The build manifest records the source versions, patches, kernel
-  configuration, and build recipes.
+- `rastakware-0.1.0-alpha.1-build-manifest.json` records the source versions,
+  patches, kernel configuration, and build recipes.
+- `rastakware-0.1.0-alpha.1-sources.tar` contains the upstream source archives,
+  patches, kernel configuration, and tagged build recipes.
+- `rastakware-0.1.0-alpha.1-licenses.tar.gz` contains upstream license files,
+  copyright notices, and attribution. Full upstream archives are available
+  alongside it in the source bundle.
 
 ## Boot the image
 
@@ -56,12 +60,12 @@ At `rastakware login:`, sign in as `rastakware` with the password you just set.
 
 ## Test results
 
-The development image booted from its virtual disk in QEMU on Ubuntu under
-WSL. Console login, the ext4 root mount, DHCP and DNS, filesystem checks,
-shutdown, and restart were tested. After restart, `/run/lock` was recreated
-and the `/var/lock` link resolved correctly. A prepared preview image also
-booted in QEMU, prompted for new passwords, and accepted a console login as
-`rastakware`.
+The release image passed the QCOW2 integrity and SHA-256 checks. A copy of
+that image booted in QEMU on Ubuntu under WSL, prompted for new passwords,
+and accepted a console login as `rastakware`. The VM mounted its ext4 root,
+obtained an IPv4 address over DHCP, resolved DNS, and reported zero failed
+systemd units. After a reboot, login worked again and `/var/lock` resolved
+to the directory created at `/run/lock`.
 
 ## Known limitations
 
@@ -72,4 +76,5 @@ booted in QEMU, prompted for new passwords, and accepted a console login as
 - The merged `/usr` layout exposes all of `/usr/lib` through `/lib`. This is
   the documented deviation from FHS 3.0 §3.9.
 
-See the [README](README.md) for the build instructions and project roadmap.
+See the [tagged README](https://github.com/lalyre/rastakware.org/blob/v0.1.0-alpha.1/README.md)
+for the build instructions and project roadmap.

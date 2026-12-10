@@ -12,7 +12,7 @@ tools were built successfully under WSL, and the temporary chroot opened.
 The final base system was built in the WSL chroot, where the final GCC and
 G++ compiled and ran test programs. The system booted from its virtual disk
 in QEMU and passed the console login, network, filesystem, shutdown, and
-restart checks. The next milestone is publishing the preview image.
+restart checks. The first public preview is available on [GitHub Releases](https://github.com/lalyre/rastakware.org/releases/tag/v0.1.0-alpha.1).
 
 ## Roadmap
 
@@ -25,7 +25,7 @@ console in a virtual machine.
 | 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. | Done |
 | 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. | Done |
 | 4. Boot the system in a VM | [Build the QEMU kernel](#build-the-qemu-kernel), then [prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. | Done |
-| 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. | Pending |
+| 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. | Done |
 
 The desktop environment, installer, and package manager are planned for after
 the first preview.
@@ -3293,18 +3293,29 @@ with a working base system from chapter 8.
    su -c 'systemctl poweroff'
    ```
 
-3. **Publish a GitHub pre-release.** Tag the exact build commit, for
-   example `v0.1.0-alpha.1`, and create a draft release. Attach the
-   image, checksum, and build manifest. Use [RELEASE_NOTES.md](RELEASE_NOTES.md)
-   for the release description. Include firmware and VM settings,
-   checksum and first-login instructions, test results, the [FHS §3.9
-   deviation](#final-filesystem-layout), and known limitations in the release
-   notes. The manifest should identify the
-   source versions, patch revisions, kernel configuration, and build
-   recipes. Check the redistribution terms for the bundled packages
-   and provide the required license notices and source materials.
-   Mark the release as a pre-release and publish after the final check.
+3. **Publish a GitHub pre-release.**
+
+   1. **Tag the build.** Create and push `v0.1.0-alpha.1` on the commit
+      that contains the build recipes used for this image.
+   2. **Create the draft on GitHub.** In **Releases**, choose
+      **Draft a new release**, select the tag, and use
+      [RELEASE_NOTES.md](RELEASE_NOTES.md) as the description. Check
+      **This is a pre-release** and click **Save draft**. The notes cover
+      download verification, QEMU and firmware settings, first login, test
+      results, limitations, and the [FHS deviation](#final-filesystem-layout).
+   3. **Attach the downloads.** In the draft, upload the original image
+      `rastakware-0.1.0-alpha.1-x86_64.qcow2` from `~/rastakware-release`
+      and its `.sha256` file. Add the build manifest, which records the
+      source versions, patches, kernel configuration, and build recipes.
+      Review the bundled packages' redistribution terms and provide the
+      corresponding source materials and required license notices with
+      the release.
+   4. **Publish the draft.** Check that the release links to the intended
+      tag, the notes match the tested image, and all downloads are attached.
+      Click **Publish release** when these checks pass.
+
    [GitHub release instructions](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+
 4. **Maintain the preview.** Track LFS errata and security advisories.
    Record fixes in the build manifest, rebuild and retest, and publish
    the updated image and checksum under a new tag.
