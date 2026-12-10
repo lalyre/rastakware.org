@@ -2786,10 +2786,12 @@ See [LFS command license](#lfs-command-license).
 ### Build the QEMU kernel
 
 Run this in the original Rastakware chroot after **Check and clean the final
-base** and before copying the system to the virtual disk. The archive is
-already under `/sources`. This step builds Linux 7.1.8 for the x86-64 QEMU
-guest with UEFI, VirtIO and an ext4 root filesystem. The copy to the disk image
-will include the installed kernel and modules.
+base** and before copying the system to the virtual disk. If you have left
+the chroot, copy the [Enter the chroot](#enter-the-chroot) block into your WSL
+terminal first, then return here when you see the `(rastakware chroot)` prompt.
+The archive is already under `/sources`. This step builds Linux 7.1.8 for the
+x86-64 QEMU guest with UEFI, VirtIO and an ext4 root filesystem. The copy to
+the disk image will include the installed kernel and modules.
 
 ```bash
 (
