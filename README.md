@@ -9,7 +9,9 @@ cross-toolchain stage for `x86_64-rastakware-linux-gnu` without multilib. It
 builds Binutils 2.47 and GCC 16.2.0, installs the Linux 7.1.8 API headers, and
 builds glibc 2.44 and Libstdc++. The cross-toolchain and chapter 6 temporary
 tools were built successfully under WSL, and the temporary chroot opened.
-Rastakware still needs a complete base system and a bootable image.
+The final base system was built in the WSL chroot, where the final GCC and
+G++ compiled and ran test programs. The next milestone is the first boot
+from a virtual disk in QEMU.
 
 ## Roadmap
 
@@ -20,8 +22,8 @@ console in a virtual machine.
 | --- | --- | --- | --- |
 | 1. Validate the cross-toolchain | Prepare a Linux build host, verify the sources, and run the [bootstrap](#building-the-cross-toolchain). | A real build completes and the cross-compilers link C and C++ programs against the target libraries. | Done |
 | 2. Build the temporary system | [Cross-compile the base utilities and enter the target `chroot`](#building-the-temporary-system), then finish the temporary tools. | A shell opens in the `chroot` and can compile a test program. | Done |
-| 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. | In progress |
-| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install the kernel and GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. | Pending |
+| 3. Build the final base system | [Build the final base system](#building-the-final-base-system), including its libraries, compiler, shell, core utilities, and systemd. | The final filesystem can be rebuilt from an empty directory with the same source versions and patches. | Done |
+| 4. Boot the system in a VM | [Prepare and boot a virtual disk](#booting-the-system-in-a-vm). Check the final filesystem layout, configure the guest, and install the kernel and GRUB. | The filesystem checks pass, the kernel mounts the root filesystem, systemd reaches the console, and login, networking, and reboot work. | In progress |
 | 5. Publish a preview | [Prepare and publish the preview](#publishing-a-preview) with a bootable image, checksum, startup instructions, and build manifest. | A reader can boot the image or rebuild it using the project documentation. | Pending |
 
 The desktop environment, installer, and package manager are planned for after
