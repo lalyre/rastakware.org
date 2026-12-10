@@ -1,2 +1,3 @@
 toolchain.sh text eol=lf
 final-system.sh text eol=lf
+prepare-preview.sh text eol=lf

@@ -3,6 +3,7 @@ set -euo pipefail
 
 usage() {
     printf 'Usage: %s stage BUILD_ROOT IMAGE_ROOT\n' "${0##*/}"
+    printf '       %s stage-preview BUILD_ROOT IMAGE_ROOT\n' "${0##*/}"
     printf '       %s {prepare|check} IMAGE_ROOT\n' "${0##*/}"
     printf '       %s check-running\n' "${0##*/}"
     printf 'Run stage, prepare and check from the Linux build host.\n'
@@ -17,8 +18,8 @@ fail() {
 mode=${1:-}
 case $mode in
     -h|--help) usage; exit 0 ;;
-    stage|prepare|check)
-        if [[ $mode == stage ]]; then
+    stage|stage-preview|prepare|check)
+        if [[ $mode == stage* ]]; then
             [[ $# == 3 && -n $2 && -n $3 ]] || { usage >&2; exit 2; }
             build_root=$(realpath -e -- "$2")
             image_root=$3
@@ -31,20 +32,31 @@ case $mode in
         [[ -d $root && ! $root -ef / ]] || fail 'Use the mounted guest root, distinct from the host root.'
         exec {image_lock}<"$root"
         flock -n "$image_lock" || fail "Another operation is using $root."
-        if [[ $mode == stage || $mode == prepare ]]; then
+        if [[ $mode == stage* || $mode == prepare ]]; then
             for directory in dev proc sys run tmp var/tmp; do
                 if mountpoint -q -- "$root/$directory"; then
                     fail "Unmount $root/$directory before preparing the image."
                 fi
             done
         fi
-        if [[ $mode == stage ]]; then
+        if [[ $mode == stage* ]]; then
             [[ -d $build_root && ! $build_root -ef / && ! $build_root -ef $root &&
                 $build_root != "$root/"* && $root != "$build_root/"* ]] ||
                 fail 'Use separate build and image roots.'
             [[ -f $build_root/usr/bin/bash ]] || fail 'Complete the LFS base system before staging the image.'
             mountpoint -q -- "$root" || fail "Mount the guest root partition at $root first."
-            rsync -aHAXx --numeric-ids \
+            preview_filters=()
+            if [[ $mode == stage-preview ]]; then
+                preview_filters=(
+                    --exclude='/root/*' --exclude='/home/*' --exclude='/var/log/*'
+                    --exclude='/etc/shadow*' --exclude='/etc/gshadow*'
+                    --exclude='/etc/passwd-' --exclude='/etc/group-'
+                    --exclude='/etc/machine-id' --exclude='/var/lib/dbus/machine-id'
+                    --exclude='/var/lib/systemd/random-seed' --exclude='/var/lib/systemd/credential.secret'
+                    --exclude='/tmp/*' --exclude='/var/tmp/*' --exclude='/var/mail/*' --exclude='/var/spool/mail/*'
+                )
+            fi
+            rsync -aHAXx --numeric-ids "${preview_filters[@]}" \
                 --exclude='/tools' --exclude='/sources' --exclude='/.toolchain-build.*' \
                 --exclude='/lost+found' --exclude='/boot/efi' \
                 --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' --exclude='/run/*' \

@@ -1,7 +1,7 @@
 # Rastakware GNU/Linux 0.1.0-alpha.1
 
-**Draft for the first public preview (`v0.1.0-alpha.1`).** The release image
-and its first-login procedure still need to be prepared and verified.
+**Draft for the first public preview (`v0.1.0-alpha.1`).** The final
+downloadable image still needs its release checks.
 
 This preview provides a minimal x86-64 GNU/Linux system that boots to a text
 console in QEMU using UEFI. It includes Linux `7.1.8-rastakware`, glibc `2.44`,
@@ -50,16 +50,18 @@ start QEMU. The VM uses a working copy of the disk and its own UEFI variables.
 )
 ```
 
-The console displays a login prompt. The instructions for provisioning a
-local account on the public image will be completed before publication.
+At the `Rastakware first boot` prompt, select `us` for US QWERTY or `fr` for
+French AZERTY. Choose passwords for `root` and `rastakware` when prompted.
+At `rastakware login:`, sign in as `rastakware` with the password you just set.
 
 ## Test results
 
 The development image booted from its virtual disk in QEMU on Ubuntu under
 WSL. Console login, the ext4 root mount, DHCP and DNS, filesystem checks,
 shutdown, and restart were tested. After restart, `/run/lock` was recreated
-and the `/var/lock` link resolved correctly. The exported release image still
-needs its own boot and first-login checks.
+and the `/var/lock` link resolved correctly. A prepared preview image also
+booted in QEMU, prompted for new passwords, and accepted a console login as
+`rastakware`.
 
 ## Known limitations
 

@@ -3207,23 +3207,90 @@ with a working base system from chapter 8.
 
 ## Publishing a preview
 
-1. **Prepare a clean release image.** Start from the boot-tested system.
-   Remove build leftovers, test accounts, and credentials. Document and
-   test how recipients provision their own console login. Clear the
-   [systemd machine ID](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html)
-   in the generic image so each VM gets its own identity.
-2. **Export and verify the artifact.** With the VM powered off and the
-   disk detached, export a standalone QCOW2 and generate a SHA-256
-   checksum. Verify the checksum and repeat the boot and first-login
-   checks on a copy of the exact artifact with fresh UEFI variables.
-   [QEMU image utility reference](https://www.qemu.org/docs/master/tools/qemu-img.html)
+1. **Prepare a clean release image.** Power off the development VM and leave
+   `/dev/nbd0` free. Run this from the Ubuntu host to build a standalone QCOW2
+   from the completed system at `~/rastakware`.
+   It copies the system into fresh filesystems, clears the machine ID, and
+   installs a first-boot prompt so each user can choose their passwords.
 
    ```bash
-   image=rastakware-0.1.0-alpha.1-x86_64.qcow2
-   qemu-img convert -c -f qcow2 -O qcow2 "$HOME/rastakware-dev.qcow2" "$image" &&
-       qemu-img check -f qcow2 "$image" &&
+   sudo apt install -y qemu-utils fdisk dosfstools e2fsprogs rsync &&
+   mkdir -p "$HOME/rastakware-release" &&
+   cd "$HOME/rastakware.org" &&
+   sudo unshare --mount --propagation private bash ./prepare-preview.sh \
+       "$HOME/rastakware" \
+       "$HOME/rastakware-release/rastakware-0.1.0-alpha.1-x86_64.qcow2"
+   ```
+
+2. **Verify the artifact.** Generate and check the SHA-256 checksum.
+
+   ```bash
+   (
+       set -e
+       cd "$HOME/rastakware-release"
+       image=rastakware-0.1.0-alpha.1-x86_64.qcow2
+       qemu-img check -f qcow2 "$image"
        sha256sum "$image" > "$image.sha256" &&
        sha256sum --check "$image.sha256"
+   )
+   ```
+
+   In the Ubuntu terminal, paste this block after the checksum reports `OK`.
+   On the first run, it creates a test disk and a fresh UEFI variable file.
+   QEMU writes to the test disk. Keep the original QCOW2 and its checksum for
+   the release.
+
+   ```bash
+   (
+       set -e
+       cd "$HOME/rastakware-release"
+       image=rastakware-0.1.0-alpha.1-x86_64.qcow2
+       test_image=rastakware-0.1.0-alpha.1-vm.qcow2
+       test_vars=rastakware-0.1.0-alpha.1-vars.fd
+       if [[ ! -e $test_image ]]; then
+           cp --reflink=auto -- "$image" "$test_image"
+       fi
+       if [[ ! -e $test_vars ]]; then
+           cp -- /usr/share/OVMF/OVMF_VARS_4M.fd "$test_vars"
+       fi
+       qemu-system-x86_64 -machine q35 -m 4096 -smp 2 -display gtk \
+           -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+           -drive "if=pflash,format=raw,file=$test_vars" \
+           -drive "file=$test_image,if=virtio,format=qcow2" \
+           -nic user,model=virtio-net-pci
+   )
+   ```
+
+   In the QEMU window, wait for `Rastakware first boot`. Type `fr` for
+   French AZERTY or press Enter for US QWERTY. At each password prompt,
+   choose and confirm a password, first for `root`, then for `rastakware`.
+   At `rastakware login:`, enter `rastakware` and the password you just set
+   for that account.
+
+   At the guest's shell prompt, run these checks.
+
+   ```bash
+   findmnt /
+   systemctl --failed
+   /usr/sbin/ip -brief address
+   getent ahostsv4 linuxfromscratch.org
+   ```
+
+   Expect an ext4 root, zero failed units, an IPv4 address on the VirtIO
+   interface, and an IPv4 DNS result. Reboot from the guest with the root
+   password you chose during setup.
+
+   ```bash
+   su -c 'systemctl reboot'
+   ```
+
+   Sign in again as `rastakware` when the login prompt returns. The password
+   setup runs only on the first boot. Verify the lock directory, then shut
+   down the test VM.
+
+   ```bash
+   ls -ld /var/lock /run/lock &&
+   su -c 'systemctl poweroff'
    ```
 
 3. **Publish a GitHub pre-release.** Tag the exact build commit, for
