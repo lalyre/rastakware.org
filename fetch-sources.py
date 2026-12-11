@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the Rastakware source inventory and verify it against LFS 13.1."""
+"""Fetch and verify the LFS 13.1 and Rastakware supplemental sources."""
 
 import argparse
 import csv
@@ -15,6 +15,9 @@ from urllib.parse import urlsplit
 REPO = Path(__file__).resolve().parent
 CHECKSUM_URL = "https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums"
 BOOTSTRAP_PACKAGES = ("binutils", "gcc", "linux", "glibc", "gmp", "mpfr", "mpc")
+SUPPLEMENTAL_SHA256 = {
+    "schily-2024-03-21.tar.bz2": "76db022e450c1791a00e69780b55d18a2e3fc39b5ff870996433f87312032024",
+}
 
 
 def read_inventory(filename):
@@ -31,29 +34,29 @@ def download(url, destination):
                     "--output", str(destination), "--", url], check=True)
 
 
-def md5_matches(path, expected):
+def checksum_matches(path, expected, algorithm):
     if not path.is_file():
         return False
-    digest = hashlib.md5()
+    digest = hashlib.new(algorithm)
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest() == expected
 
 
-def fetch_verified(url, destination, expected, cache):
-    if md5_matches(destination, expected):
+def fetch_verified(url, destination, expected, cache, algorithm):
+    if checksum_matches(destination, expected, algorithm):
         return
 
     with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as pending:
         temporary = Path(pending.name)
     try:
         cached_file = cache / destination.name if cache is not None else None
-        if cached_file is not None and md5_matches(cached_file, expected):
+        if cached_file is not None and checksum_matches(cached_file, expected, algorithm):
             shutil.copyfile(cached_file, temporary)
         else:
             download(url, temporary)
-        if not md5_matches(temporary, expected):
+        if not checksum_matches(temporary, expected, algorithm):
             raise ValueError("checksum mismatch for {}".format(destination.name))
         temporary.replace(destination)
     finally:
@@ -91,14 +94,20 @@ def main():
         else:
             missing = checksums.keys() - urls.keys()
             filenames = checksums
+        if args.stage == "system":
+            missing |= SUPPLEMENTAL_SHA256.keys() - urls.keys()
         if not checksums or missing:
             raise ValueError("CSV inventory and LFS checksums disagree: {}".format(
                 ", ".join(sorted(missing)) or "empty LFS manifest"))
 
         for name in filenames:
             url, expected = urls[name], checksums[name]
-            fetch_verified(url, args.destination / name, expected, args.cache)
+            fetch_verified(url, args.destination / name, expected, args.cache, "md5")
             print("{}: OK".format(name), flush=True)
+        if args.stage == "system":
+            for name, expected in SUPPLEMENTAL_SHA256.items():
+                fetch_verified(urls[name], args.destination / name, expected, args.cache, "sha256")
+                print("{}: OK".format(name), flush=True)
         manifest.replace(args.destination / "md5sums")
 
 

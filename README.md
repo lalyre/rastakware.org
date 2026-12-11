@@ -103,7 +103,8 @@ including the required shell and tool aliases.
 1. **Stage the full source set.** Populate `$LFS/sources`, where the inputs
    will also be visible from inside the chroot. The downloader reads
    `toolchain.csv`, `system.csv`, and `patches.csv`, reuses verified files
-   from the bootstrap cache, and verifies the full LFS source set.
+   from the bootstrap cache, and verifies the LFS sources and the supplemental
+   archive for `pax`.
 
    ```bash
    export LFS="$HOME/rastakware"
@@ -2467,6 +2468,41 @@ Build the x86-64 UEFI target used by the Rastakware VM.
 )
 ```
 
+### Pax (Schily Tools 2024-03-21)
+
+Build the Schily Tools archiver and install it as `/usr/bin/pax`. The
+archiver selects the `pax` command-line interface when invoked by that name.
+
+```bash
+(
+    set -e
+    unpack_final_source schily-2024-03-21.tar.bz2 schily-2024-03-21
+
+    build_options=(GMAKE_NOWARN=true INS_BASE=/usr 'CC=gcc -std=gnu17')
+    for directory in inc libdeflt libschily libfind librmt star; do
+        make -C "$directory" "${build_options[@]}"
+    done
+
+    stage=$PWD/pax-stage
+    make -C star install "${build_options[@]}" DESTDIR="$stage" SYMLINKS=
+    install -Dm755 "$stage/usr/bin/star" "$stage/test/pax"
+
+    (
+        cd "$stage/test"
+        printf 'Rastakware\n' > sample
+        ./pax -w -x pax -f sample.pax sample
+        test "$(./pax -f sample.pax)" = sample
+        mkdir -p extracted
+        (cd extracted && ../pax -r -f ../sample.pax)
+        cmp sample extracted/sample
+    )
+
+    install -Dm755 "$stage/test/pax" /usr/bin/pax
+    install -Dm644 "$stage/usr/share/man/man1/spax.1" /usr/share/man/man1/pax.1
+    install -Dm644 CDDL.Schily.txt /usr/share/doc/pax-2024-03-21/CDDL.Schily.txt
+)
+```
+
 ### Texinfo-7.3
 
 ```bash
@@ -3359,9 +3395,10 @@ The version in a patch row is the target package version.
 - [patches.csv](patches.csv) lists the patches required by the book and upstream
   patch series for the listed GNU sources.
 
-`fetch-sources.py` takes download URLs from these inventories and selects
-the files covered by the LFS 13.1 systemd checksum manifest. Additional
-upstream patch series are listed below for manual use.
+`fetch-sources.py` verifies LFS files against the LFS 13.1 systemd checksum
+manifest and checks the `pax` source archive against a pinned SHA-256 digest
+when staging the full system. Additional upstream patch series are listed
+below for manual use.
 
 Use the [LFS build instructions](https://www.linuxfromscratch.org/lfs/view/13.1-systemd/)
 with the [upstream checksums](https://www.linuxfromscratch.org/lfs/downloads/13.1-systemd/md5sums).
