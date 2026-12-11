@@ -3428,6 +3428,46 @@ in QEMU. The next phase adds a way to install and update software, a public
 repository for packages, an installation path for physical x86-64 machines,
 and a desktop for everyday use.
 
+## POSIX.1-2024 conformance
+
+[POSIX.1-2024 standard](https://standards.ieee.org/ieee/1003.1/7700/)
+
+The [POSIX.1-2024 checklist](documentation/posix-1-2024-checklist.md)
+contains all 1,121 audit entries, including 155 utility specifications,
+the shell language, C interfaces, and headers.
+
+### Official certification
+
+The Open Group currently offers formal POSIX Base certification for
+IEEE 1003.1-2016. The process has four steps.
+
+1. Define the product release and the hardware and software configuration
+   covered by the application.
+2. Run the authorized test suites for system interfaces, shell, and utilities
+   on that configuration. Retain the complete test journals and document the
+   resolution of any results that require review.
+3. Submit the journals, the Conformance Statements, and the POSIX Conformance
+   Document with the signed Certification Agreement and application fee.
+4. The Open Group audits the submission and, on approval, lists the product
+   in its public register unless the applicant requests confidentiality.
+
+[Certification guide](https://posix.opengroup.org/certification_guide.html) ·
+[Certification fees](https://posix.opengroup.org/docs/posix-fee-schedule.pdf) ·
+[POSIX certification register](https://posix.opengroup.org/register.html)
+
+The Open Group also maintains a separate UNIX certification register.
+Apple's product records include macOS releases under UNIX 03.
+[UNIX certification register](https://www.opengroup.org/openbrand/register/) ·
+[Apple's UNIX registration records](https://www.opengroup.org/openbrand/register/apple.htm)
+
+Rastakware can apply for the free 12-month open-source test suite licenses
+and prepare a private test report before paying for certification. Keep the
+exact build, configuration, suite versions, and complete journals with the
+report. The licenses require prior written consent to publish results from
+these suites. If sponsorship covers the application fee, check that the
+tested release and suite versions are still eligible for submission.
+[Authorized test suites and licenses](https://posix.opengroup.org/testsuites.html)
+
 ## Package management and system updates
 
 Choose a package format and a tool to install, upgrade, and remove packages.
