@@ -3428,6 +3428,14 @@ in QEMU. The next phase adds a way to install and update software, a public
 repository for packages, an installation path for physical x86-64 machines,
 and a desktop for everyday use.
 
+## FHS 3.0 conformance
+
+The [FHS 3.0 checklist](documentation/fhs-3.0-checklist.md) reports
+conformance among verified points and tracks audit progress separately.
+Rastakware [merges `/lib` into `/usr/lib`](#final-filesystem-layout), exposing
+nonessential libraries under `/lib`. This conflicts with §3.9 of the
+[Filesystem Hierarchy Standard](documentation/fhs-3.0.html).
+
 ## POSIX.1-2024 conformance
 
 [POSIX.1-2024 standard](https://standards.ieee.org/ieee/1003.1/7700/)
